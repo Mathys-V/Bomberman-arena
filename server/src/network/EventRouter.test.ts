@@ -3,6 +3,18 @@ import { EventRouter } from './EventRouter';
 import { Grid } from '../engine/Grid';
 
 describe('EventRouter (WebSocket Logic)', () => {
+  beforeEach(() => {
+    // Grille déterministe pour isoler chaque test et éviter tout effet de bord
+    const deterministicGrid = new Grid(13, 13);
+    const layout = deterministicGrid.getLayout();
+    layout[3][1] = 0;
+    layout[3][2] = 0;
+    EventRouter.setGrid(deterministicGrid);
+  });
+
+  afterEach(() => {
+    EventRouter.setGrid(new Grid(13, 13));
+  });
   it('doit traiter correctement l événement JOIN_LOBBY', () => {
     const raw = JSON.stringify({
       event: 'JOIN_LOBBY',
@@ -64,7 +76,7 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     expect(data.direction).toBe('RIGHT');
     expect(data.playerId).toBe('p1');
-    expect(data.x).toBe(1);
+    expect(data.x).toBe(2);
     expect(data.y).toBe(3);
   });
 
@@ -93,9 +105,9 @@ describe('EventRouter (WebSocket Logic)', () => {
   it('doit utiliser la grille injectée via setGrid() pour valider les collisions', () => {
     const customGrid = new Grid(13, 13);
     const layout = customGrid.getLayout();
-    layout[0][0] = 0;
-    layout[0][1] = 0; // Case libre à droite
-    layout[1][0] = 1; // Mur en bas
+    layout[0][0] = 0; // (x=0, y=0)
+    layout[0][1] = 0; // (x=1, y=0) : case libre à droite
+    layout[1][0] = 1; // (x=0, y=1) : mur en bas
     EventRouter.setGrid(customGrid);
 
     // Déplacement valide vers (1, 0)

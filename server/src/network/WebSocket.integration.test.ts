@@ -63,6 +63,8 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
 
     clientA.on("open", trySendMove);
     clientB.on("open", trySendMove);
+    clientA.on("error", done);
+    clientB.on("error", done);
 
     clientB.on("message", (messageData) => {
       const response = JSON.parse(messageData.toString());
@@ -70,10 +72,14 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
         response.event === "POSITION_UPDATED" &&
         response.data?.playerId === "p_broadcast"
       ) {
-        expect(response.data.direction).toBe("DOWN");
-        clientA.close();
-        clientB.close();
-        done();
+        try {
+          expect(response.data.direction).toBe("DOWN");
+          expect(response.data.y).toBe(1);
+          done();
+        } finally {
+          clientA.close();
+          clientB.close();
+        }
       }
     });
   });
