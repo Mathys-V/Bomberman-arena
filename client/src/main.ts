@@ -1,554 +1,305 @@
-import {
-  Application,
-  Assets,
-  Container,
-  Graphics,
-  Rectangle,
-  Sprite,
-  Texture,
-  TilingSprite,
-} from "pixi.js";
+import "./styles.css";
 import { InputManager } from "./InputManager";
 import { NetworkManager } from "./NetworkManager";
-import { MockNetworkManager } from "./network/MockNetworkManager";
+import {
+  createDefaultGrid,
+  GRID_HEIGHT,
+  GRID_WIDTH,
+  gridMatrixToStrings,
+  normalizePlayerId,
+} from "./core/ArenaConfig";
+import { EventBus } from "./core/EventBus";
 import { INetworkManager } from "./network/INetworkManager";
 import { MessageDispatcher } from "./network/MessageDispatcher";
-import { EventBus } from "./core/EventBus";
-import { Direction, PlayerPositionUpdate } from "./types/game";
-import "./styles.css";
+import { MockNetworkManager } from "./network/MockNetworkManager";
+import { ArenaRenderer } from "./render/ArenaRenderer";
+import { ArenaAssetUrls } from "./render/SpriteAtlas";
+import { GameUiController } from "./ui/GameUiController";
 
-// -----------------------------------------------------------------------------
-// Configuration et constantes de l'arène
-// -----------------------------------------------------------------------------
-
-const boardSize = 13;
-const tileSize = 32;
-const arenaWidth = boardSize * tileSize;
-const arenaHeight = boardSize * tileSize;
-const playerScale = 1.69;
-const playerMoveDuration = 140;
-const playerFrameDuration = 75;
-
-type ArenaTiles = Record<
-  | "ground"
-  | "breakable"
-  | "limitsabs"
-  | "limitsord"
-  | "limitsHG"
-  | "limitsHD"
-  | "limitsBG"
-  | "limitsBD"
-  | "solid",
-  Texture
->;
-
-type ArenaLayers = {
-  floor: Container;
-  decor: Container;
-  dynamic: Container;
+const ARENA_ASSET_URLS: ArenaAssetUrls = {
+  grass: new URL("./assets/Grass.png", import.meta.url).href,
+  solidBlock: new URL("./assets/block_solid.png", import.meta.url).href,
+  crateSheet: new URL("./assets/crate_sheet.png", import.meta.url).href,
+  bombSheet: new URL("./assets/bomb_sheet.png", import.meta.url).href,
+  explosionSheet: new URL("./assets/explosion_sheet.png", import.meta.url).href,
+  deathSheet: new URL("./assets/death_sheet.png", import.meta.url).href,
+  bonusSheet: new URL("./assets/bonus_sheet.png", import.meta.url).href,
+  players: [
+    new URL("./assets/bomberman.png", import.meta.url).href,
+    new URL("./assets/bomberman_p2.png", import.meta.url).href,
+    new URL("./assets/bomberman_p3.png", import.meta.url).href,
+    new URL("./assets/bomberman_p4.png", import.meta.url).href,
+  ],
 };
 
 /**
- * Carte statique par défaut (utilisée pour l'arène et les collisions de base).
- */
-export const defaultMap: readonly string[] = [
-  "#############",
-  "#...........#",
-  "#.B.B.B.B...#",
-  "#...........#",
-  "#...#...#...#",
-  "#..B...B....#",
-  "#...........#",
-  "#....#......#",
-  "#..B...B....#",
-  "#...........#",
-  "#...#...#...#",
-  "#...........#",
-  "#############",
-];
-
-// -----------------------------------------------------------------------------
-// Éléments du DOM et Navigation
-// -----------------------------------------------------------------------------
-
-const gameBoard = document.querySelector<HTMLElement>("#game-board");
-if (!gameBoard) {
-  throw new Error("#game-board introuvable");
-}
-
-const homeScreen = document.querySelector<HTMLElement>("#home-screen");
-const gameScreen = document.querySelector<HTMLElement>("#game-screen");
-const playButton = document.querySelector<HTMLButtonElement>("#play-button");
-const launchStatus = document.querySelector<HTMLElement>("#launch-status");
-if (!homeScreen || !gameScreen || !playButton || !launchStatus) {
-  throw new Error("Éléments de navigation introuvables");
-}
-
-let gameStarted = false;
-
-// -----------------------------------------------------------------------------
-// Bus d'événements et Instances Réseau / Contrôles
-// -----------------------------------------------------------------------------
-
-export const eventBus = new EventBus();
-export const messageDispatcher = new MessageDispatcher(eventBus);
-
-/**
- * Session de jeu active encapsulant les instances réseau et contrôles.
- * Exportée sous forme d'objet constant pour éliminer l'avertissement SonarCloud
- * sur les exports 'let' mutables.
+ * État encapsulé de la session active du client (évite tout export mutable `let`).
  */
 export interface GameSession {
   networkManager: INetworkManager | null;
   inputManager: InputManager | null;
+  renderer: ArenaRenderer | null;
+  localPlayerId: string;
 }
+
+export const eventBus = new EventBus();
+export const messageDispatcher = new MessageDispatcher(eventBus);
 
 export const activeSession: GameSession = {
   networkManager: null,
   inputManager: null,
+  renderer: null,
+  localPlayerId: "p1",
 };
-
-// -----------------------------------------------------------------------------
-// Couches graphiques PixiJS
-// -----------------------------------------------------------------------------
-
-const layers: ArenaLayers = {
-  floor: new Container(),
-  decor: new Container(),
-  dynamic: new Container(),
-};
-
-const arenaContainer = new Container();
-arenaContainer.addChild(layers.floor, layers.decor, layers.dynamic);
-
-let currentTiles: ArenaTiles;
-
-// -----------------------------------------------------------------------------
-// Entités Joueurs et Animations
-// -----------------------------------------------------------------------------
-
-interface PlayerEntity {
-  readonly id: string;
-  readonly sprite: Sprite;
-  readonly walkFrames: Texture[];
-  gridX: number;
-  gridY: number;
-  moving: boolean;
-  elapsed: number;
-  animationTime: number;
-  startX: number;
-  startY: number;
-  targetX: number;
-  targetY: number;
-  frameBase: number;
-}
-
-const players = new Map<string, PlayerEntity>();
-let playerInset = 0;
-
-const directionFrameBase: Record<Direction, number> = {
-  DOWN: 0,
-  UP: 3,
-  LEFT: 6,
-  RIGHT: 9,
-};
-
-// -----------------------------------------------------------------------------
-// Textures et Découpage
-// -----------------------------------------------------------------------------
-
-function cropTexture(
-  texture: Texture,
-  x: number,
-  y: number,
-  size: number,
-): Texture {
-  return new Texture({
-    source: texture.source,
-    frame: new Rectangle(x, y, size, size),
-  });
-}
-
-function createFallbackTile(app: Application, color: number): Texture {
-  const graphic = new Graphics().rect(0, 0, 8, 8).fill(color);
-  return app.renderer.generateTexture({ target: graphic });
-}
-
-async function loadTileset(): Promise<ArenaTiles> {
-  const atlasTileSize = 16;
-  const atlas = await Assets.load<Texture>(
-    new URL("./assets/ArenaAS.png", import.meta.url).href,
-  );
-  const tiles: ArenaTiles = {
-    ground: cropTexture(atlas, 16, 16, atlasTileSize),
-    breakable: cropTexture(atlas, 48, 48, atlasTileSize),
-    limitsabs: cropTexture(atlas, 16, 32, atlasTileSize),
-    limitsord: cropTexture(atlas, 0, 16, atlasTileSize),
-    limitsHG: cropTexture(atlas, 0, 0, atlasTileSize),
-    limitsHD: cropTexture(atlas, 32, 0, atlasTileSize),
-    limitsBG: cropTexture(atlas, 0, 32, atlasTileSize),
-    limitsBD: cropTexture(atlas, 32, 32, atlasTileSize),
-    solid: cropTexture(atlas, 32, 16, atlasTileSize),
-  };
-
-  try {
-    const grass = await Assets.load<Texture>(
-      new URL("./assets/GRASS+.png", import.meta.url).href,
-    );
-    tiles.ground = cropTexture(grass, 0, atlasTileSize, atlasTileSize);
-  } catch (error) {
-    console.warn("GRASS+.png non chargé, sol de ArenaAS.png utilisé.", error);
-  }
-
-  try {
-    const solidRock = await Assets.load<Texture>(
-      new URL("./assets/Tiled_Rock_Wall.png", import.meta.url).href,
-    );
-    const weakRock = await Assets.load<Texture>(
-      new URL("./assets/Wall_Rock_Moss.png", import.meta.url).href,
-    );
-    tiles.solid = cropTexture(solidRock, 0, 0, tileSize);
-    tiles.breakable = cropTexture(weakRock, 0, tileSize, tileSize);
-  } catch (error) {
-    console.warn(
-      "Textures de rochers non chargées, textures de ArenaAS.png utilisées.",
-      error,
-    );
-  }
-
-  return tiles;
-}
-
-async function loadTilesetWithFallback(app: Application): Promise<ArenaTiles> {
-  try {
-    return await loadTileset();
-  } catch (error) {
-    console.warn("ArenaAS.png failed to load; using fallback textures.", error);
-    const fallback = createFallbackTile(app, 0x4d4f52);
-    return {
-      ground: createFallbackTile(app, 0x2f7d4a),
-      breakable: createFallbackTile(app, 0x9a5d2f),
-      limitsabs: fallback,
-      limitsord: fallback,
-      limitsHG: fallback,
-      limitsHD: fallback,
-      limitsBG: fallback,
-      limitsBD: fallback,
-      solid: fallback,
-    };
-  }
-}
-
-async function loadWalkFrames(assetUrl: string): Promise<Texture[]> {
-  const walkSheet = await Assets.load<Texture>(assetUrl);
-  const frameSize = walkSheet.height;
-
-  return Array.from({ length: 12 }, (_, index) =>
-    cropTexture(walkSheet, index * frameSize, 0, frameSize),
-  );
-}
-
-// -----------------------------------------------------------------------------
-// Dessin du terrain et de la grille
-// -----------------------------------------------------------------------------
-
-function placeTile(
-  layer: Container,
-  texture: Texture,
-  gridX: number,
-  gridY: number,
-): void {
-  const sprite = new Sprite(texture);
-  sprite.position.set(gridX * tileSize, gridY * tileSize);
-  sprite.width = tileSize;
-  sprite.height = tileSize;
-  layer.addChild(sprite);
-}
-
-function drawGround(): void {
-  const ground = new TilingSprite({
-    texture: currentTiles.ground,
-    width: arenaWidth,
-    height: arenaHeight,
-  });
-  ground.tileScale.set(2, 2);
-  layers.floor.addChild(ground);
-}
-
-function getWallTexture(x: number, y: number): Texture {
-  if (x === 0 && y === 0) return currentTiles.limitsHG;
-  if (x === boardSize - 1 && y === 0) return currentTiles.limitsHD;
-  if (x === 0 && y === boardSize - 1) return currentTiles.limitsBG;
-  if (x === boardSize - 1 && y === boardSize - 1) return currentTiles.limitsBD;
-  if (y === 0 || y === boardSize - 1) return currentTiles.limitsabs;
-  if (x === 0 || x === boardSize - 1) return currentTiles.limitsord;
-  return currentTiles.solid;
-}
-
-function drawMap(): void {
-  for (let y = 0; y < defaultMap.length; y += 1) {
-    for (let x = 0; x < defaultMap[y].length; x += 1) {
-      const cell = defaultMap[y][x];
-
-      if (cell === "#") {
-        placeTile(layers.decor, getWallTexture(x, y), x, y);
-      } else if (cell === "B") {
-        placeTile(layers.decor, currentTiles.breakable, x, y);
-      }
-    }
-  }
-}
-
-// -----------------------------------------------------------------------------
-// Gestion des Déplacements et Rendu des Joueurs
-// -----------------------------------------------------------------------------
 
 /**
- * Normalise l'identifiant du joueur vers les identifiants canoniques p1 ou p2.
+ * Crée l'instance réseau adaptée (Mock hors-ligne complet ou WebSocket Node.js).
  *
- * @param playerId Identifiant reçu du réseau.
- * @returns Identifiant normalisé.
+ * @param useMock Active la simulation hors-ligne.
+ * @param botCount Nombre de bots IA (1 à 3) en mode hors-ligne.
+ * @returns Instance conforme à INetworkManager.
  */
-function normalizePlayerId(playerId: string): string {
-  if (playerId === "player1") {
+export function createNetworkManager(
+  useMock: boolean,
+  botCount: number = 1,
+): INetworkManager {
+  if (useMock) {
+    const defaultGrid = createDefaultGrid();
+    return new MockNetworkManager(
+      gridMatrixToStrings(defaultGrid),
+      2000,
+      2,
+      {
+        fullSimulation: true,
+        p1Start: { x: 0, y: 0 },
+        p2Start: { x: GRID_WIDTH - 1, y: GRID_HEIGHT - 1 },
+        botCount,
+        bonusDropChance: 0.2,
+      },
+    );
+  }
+
+  return new NetworkManager(
+    import.meta.env.VITE_WS_URL || "ws://localhost:8080",
+    (status) => {
+      eventBus.emit("network:status", status);
+    },
+  );
+}
+
+/**
+ * Arrête l'arène PixiJS et le clavier sans couper la connexion Lobby (retour au salon).
+ */
+export function teardownArenaView(): void {
+  activeSession.inputManager?.destroy();
+  activeSession.inputManager = null;
+
+  activeSession.renderer?.destroy();
+  activeSession.renderer = null;
+
+  if (activeSession.networkManager instanceof MockNetworkManager) {
+    activeSession.networkManager.stopBotSimulation();
+  }
+}
+
+/**
+ * Ferme et nettoie toutes les ressources réseau, clavier et PixiJS de la session en cours.
+ */
+export function teardownActiveSession(): void {
+  teardownArenaView();
+  activeSession.networkManager?.disconnect?.();
+  activeSession.networkManager = null;
+}
+
+/**
+ * Détermine l'identifiant du joueur local selon le mode choisi et l'URL.
+ */
+function resolveLocalPlayerId(useMock: boolean): string {
+  const urlPlayer = new URLSearchParams(window.location.search).get("player");
+  if (urlPlayer && urlPlayer.trim().length > 0) {
+    return urlPlayer.trim();
+  }
+  if (useMock) {
     return "p1";
   }
-  if (playerId === "player2") {
-    return "p2";
+  const bytes = new Uint32Array(1);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    bytes[0] = Date.now() & 0xffffffff;
   }
-  return playerId;
+  const suffix = bytes[0].toString(36).slice(0, 4);
+  return `player-${suffix}`;
 }
 
 /**
- * Déplace et anime un joueur vers une case cible suite à un événement réseau.
- *
- * @param playerId Identifiant du joueur (ex: "p1", "p2").
- * @param targetGridX Coordonnée X sur la grille.
- * @param targetGridY Coordonnée Y sur la grille.
- * @param direction Direction explicite optionnelle.
+ * Initialise ou réinitialise la couche réseau lors de l'entrée dans le Lobby.
  */
-export function animatePlayerTo(
-  playerId: string,
-  targetGridX: number,
-  targetGridY: number,
-  direction?: Direction,
+function connectLobbySession(
+  playerName: string,
+  useMock: boolean,
+  botCount: number,
 ): void {
-  const normalizedId = normalizePlayerId(playerId);
-  const entity = players.get(normalizedId) ?? players.get("p1");
+  teardownActiveSession();
+  activeSession.localPlayerId = resolveLocalPlayerId(useMock);
+  uiController.setLocalPlayerId(activeSession.localPlayerId);
 
-  if (!entity || entity.moving) {
-    return;
-  }
-
-  let resolvedDirection: Direction = direction ?? "DOWN";
-  if (!direction) {
-    if (targetGridX > entity.gridX) resolvedDirection = "RIGHT";
-    else if (targetGridX < entity.gridX) resolvedDirection = "LEFT";
-    else if (targetGridY > entity.gridY) resolvedDirection = "DOWN";
-    else if (targetGridY < entity.gridY) resolvedDirection = "UP";
-  }
-
-  entity.startX = entity.sprite.x;
-  entity.startY = entity.sprite.y;
-  entity.targetX = targetGridX * tileSize - playerInset;
-  entity.targetY = targetGridY * tileSize - playerInset;
-  entity.gridX = targetGridX;
-  entity.gridY = targetGridY;
-  entity.elapsed = 0;
-  entity.moving = true;
-  entity.frameBase = directionFrameBase[resolvedDirection];
-}
-
-async function drawPlayers(app: Application): Promise<void> {
-  const playerSize = tileSize * playerScale;
-  playerInset = (playerSize - tileSize) / 2;
-
-  // Joueur 1 (bleu)
-  const p1Frames = await loadWalkFrames(
-    new URL("./assets/BL walk.png", import.meta.url).href,
-  );
-  const p1Sprite = new Sprite(p1Frames[1]);
-  p1Sprite.width = playerSize;
-  p1Sprite.height = playerSize;
-  p1Sprite.position.set(tileSize - playerInset, tileSize - playerInset);
-
-  players.set("p1", {
-    id: "p1",
-    sprite: p1Sprite,
-    walkFrames: p1Frames,
-    gridX: 1,
-    gridY: 1,
-    moving: false,
-    elapsed: 0,
-    animationTime: 0,
-    startX: tileSize - playerInset,
-    startY: tileSize - playerInset,
-    targetX: tileSize - playerInset,
-    targetY: tileSize - playerInset,
-    frameBase: 0,
+  const network = createNetworkManager(useMock, botCount);
+  activeSession.networkManager = network;
+  network.connect();
+  network.listen((rawData: unknown) => {
+    messageDispatcher.dispatch(rawData);
   });
 
-  // Joueur 2 (rouge)
-  const p2Frames = await loadWalkFrames(
-    new URL("./assets/BL walk 2.png", import.meta.url).href,
-  );
-  const p2Sprite = new Sprite(p2Frames[1]);
-  p2Sprite.width = playerSize;
-  p2Sprite.height = playerSize;
-  const p2StartX = (boardSize - 2) * tileSize - playerInset;
-  const p2StartY = (boardSize - 2) * tileSize - playerInset;
-  p2Sprite.position.set(p2StartX, p2StartY);
-
-  players.set("p2", {
-    id: "p2",
-    sprite: p2Sprite,
-    walkFrames: p2Frames,
-    gridX: boardSize - 2,
-    gridY: boardSize - 2,
-    moving: false,
-    elapsed: 0,
-    animationTime: 0,
-    startX: p2StartX,
-    startY: p2StartY,
-    targetX: p2StartX,
-    targetY: p2StartY,
-    frameBase: 0,
-  });
-
-  layers.dynamic.addChild(p1Sprite, p2Sprite);
-
-  // Boucle de mise à jour des animations PixiJS
-  app.ticker.add((ticker) => {
-    for (const entity of players.values()) {
-      if (!entity.moving) {
-        continue;
-      }
-
-      entity.elapsed += ticker.deltaMS;
-      entity.animationTime += ticker.deltaMS;
-
-      const progress = Math.min(entity.elapsed / playerMoveDuration, 1);
-      entity.sprite.position.set(
-        entity.startX + (entity.targetX - entity.startX) * progress,
-        entity.startY + (entity.targetY - entity.startY) * progress,
-      );
-
-      const frameIndex = Math.floor(entity.animationTime / playerFrameDuration) % 3;
-      entity.sprite.texture = entity.walkFrames[entity.frameBase + frameIndex];
-
-      if (progress === 1) {
-        entity.moving = false;
-        entity.sprite.texture = entity.walkFrames[entity.frameBase];
-      }
-    }
-  });
-
-  // Abonnement de l'arène au bus d'événements : réception de POSITION_UPDATED
-  eventBus.on("player:moved", (update: PlayerPositionUpdate) => {
-    animatePlayerTo(update.playerId, update.x, update.y, update.direction);
+  network.sendMessage({
+    type: "JOIN_LOBBY",
+    payload: { playerName, botCount },
+    event: "JOIN_LOBBY",
+    data: {
+      playerId: activeSession.localPlayerId,
+      name: playerName,
+      playerName,
+      botCount,
+    },
   });
 }
 
-// -----------------------------------------------------------------------------
-// Adaptation à la fenêtre et Démarrage
-// -----------------------------------------------------------------------------
-
-function fitArenaToViewport(app: Application): void {
-  const padding = 40;
-  const scale = Math.min(
-    (window.innerWidth - padding) / arenaWidth,
-    (window.innerHeight - padding) / arenaHeight,
-  );
-
-  app.renderer.resize(window.innerWidth, window.innerHeight);
-  arenaContainer.scale.set(scale);
-  arenaContainer.x = (window.innerWidth - arenaWidth * scale) / 2;
-  arenaContainer.y = (window.innerHeight - arenaHeight * scale) / 2;
-}
-
-async function initArena(): Promise<void> {
-  const app = new Application();
-  await app.init({
-    resizeTo: window,
-    background: 0x0d1620,
-    antialias: false,
-    resolution: window.devicePixelRatio || 1,
-    autoDensity: true,
-  });
-
-  gameBoard!.replaceChildren(app.canvas);
-  app.stage.addChild(arenaContainer);
-
-  currentTiles = await loadTilesetWithFallback(app);
-  drawGround();
-  drawMap();
-  await drawPlayers(app);
-
-  fitArenaToViewport(app);
-  window.addEventListener("resize", () => fitArenaToViewport(app));
-}
+const BASE_PLAYER_STEP_MS = 140;
+let localSpeedPickups = 0;
 
 /**
- * Crée le gestionnaire réseau approprié (Mock ou Réel).
- * Activé avec ?mock=true dans l'URL pour les tests hors-ligne exigés par le cahier des charges.
+ * Lance l'arène PixiJS, les contrôles clavier et démarre les bots tactiques en mode Mock.
  */
-export function createNetworkManager(): INetworkManager {
-  const urlParams = new URLSearchParams(window.location.search);
-  const isMock = urlParams.get("mock") === "true";
-
-  if (isMock) {
-    const mock = new MockNetworkManager(defaultMap);
-    // Active une patrouille automatique pour le Joueur 2 en mode mock
-    mock.startBotSimulation(1400);
-    return mock;
+async function launchArenaSession(): Promise<void> {
+  const gameBoard = document.querySelector<HTMLElement>("#game-board");
+  if (!gameBoard) {
+    throw new Error("#game-board introuvable");
   }
 
-  return new NetworkManager(import.meta.env.VITE_WS_URL || "ws://localhost:8080");
-}
+  teardownArenaView();
+  localSpeedPickups = 0;
 
-playButton.addEventListener("click", async () => {
-  if (gameStarted) return;
+  const renderer = new ArenaRenderer(
+    gameBoard,
+    eventBus,
+    activeSession.localPlayerId,
+    ARENA_ASSET_URLS,
+  );
+  await renderer.init();
+  activeSession.renderer = renderer;
 
-  playButton.disabled = true;
-  playButton.querySelector("span")!.textContent = "Chargement…";
-  delete launchStatus.dataset.error;
-  launchStatus.textContent = "Préparation de l’arène…";
-
-  try {
-    await initArena();
-
-    // 1. Initialisation du gestionnaire réseau (réel ou mockable)
-    activeSession.networkManager = createNetworkManager();
-    activeSession.networkManager.connect();
-
-    // 2. Écoute des trames entrantes et acheminement vers l'EventBus via MessageDispatcher
-    activeSession.networkManager.listen((rawData: unknown) => {
-      console.log("Données reçues du réseau :", rawData);
-      messageDispatcher.dispatch(rawData);
-    });
-
-    // 3. Initialisation des contrôles (capture clavier -> envoi réseau)
-    activeSession.inputManager = new InputManager((message) => {
-      const enrichedMessage = {
+  activeSession.inputManager = new InputManager(
+    (message) => {
+      activeSession.networkManager?.sendMessage({
         ...message,
         event: message.type,
         data: {
           ...message.payload,
-          playerId: "p1",
+          playerId: activeSession.localPlayerId,
         },
-      };
-      activeSession.networkManager?.sendMessage(enrichedMessage);
-    });
+      });
+    },
+    { stepIntervalMs: BASE_PLAYER_STEP_MS, continuousHold: true },
+  );
 
-    gameStarted = true;
-    homeScreen.hidden = true;
-    gameScreen.hidden = false;
-  } catch (error) {
-    console.error("Impossible de démarrer la partie.", error);
-    playButton.disabled = false;
-    playButton.querySelector("span")!.textContent = "Jouer";
-    launchStatus.dataset.error = "true";
-    launchStatus.textContent =
-      "Le jeu n’a pas pu démarrer. Vérifiez le chargement puis réessayez.";
+  if (activeSession.networkManager instanceof MockNetworkManager) {
+    activeSession.networkManager.sendMessage({
+      type: "START_GAME",
+      payload: {},
+    });
+    activeSession.networkManager.startBotSimulation(360);
+  } else {
+    activeSession.networkManager?.sendMessage({
+      type: "START_GAME",
+      payload: {},
+      event: "START_GAME",
+      data: { playerId: activeSession.localPlayerId },
+    });
+  }
+}
+
+const initialUrlMock =
+  new URLSearchParams(window.location.search).get("mock") === "true";
+
+let lastJoinedPlayerName = "Joueur 1";
+
+eventBus.on("game:over", () => {
+  activeSession.inputManager?.setEnabled(false);
+});
+
+eventBus.on("bonus:collected", (event) => {
+  if (
+    event.type === "SPEED_UP" &&
+    normalizePlayerId(event.playerId) === activeSession.localPlayerId
+  ) {
+    localSpeedPickups += 1;
+    const fasterMs = Math.max(80, BASE_PLAYER_STEP_MS - localSpeedPickups * 20);
+    activeSession.inputManager?.setStepInterval(fasterMs);
+    activeSession.renderer?.setLocalMoveDuration(fasterMs);
   }
 });
+
+export const uiController = new GameUiController(
+  eventBus,
+  {
+    onJoinLobby: (playerName: string, useMock: boolean, botCount: number) => {
+      lastJoinedPlayerName = playerName;
+      connectLobbySession(playerName, useMock, botCount);
+    },
+    onBotCountChange: (botCount: number) => {
+      activeSession.networkManager?.sendMessage({
+        type: "SET_BOT_COUNT",
+        payload: { botCount },
+        event: "SET_BOT_COUNT",
+        data: { botCount },
+      });
+    },
+    onToggleReady: (isReady: boolean) => {
+      activeSession.networkManager?.sendMessage({
+        type: "PLAYER_READY",
+        payload: { ready: isReady },
+        event: "PLAYER_READY",
+        data: { playerId: activeSession.localPlayerId, ready: isReady },
+      });
+    },
+    onStartGame: async () => {
+      if (
+        uiController.getIsMockMode() &&
+        activeSession.networkManager instanceof MockNetworkManager
+      ) {
+        // Réinitialise une carte neuve avant chaque démarrage depuis le lobby
+        connectLobbySession(
+          lastJoinedPlayerName,
+          true,
+          uiController.getBotCount(),
+        );
+      }
+      await launchArenaSession();
+    },
+    onReplay: async () => {
+      const useMock = uiController.getIsMockMode();
+      connectLobbySession(
+        lastJoinedPlayerName,
+        useMock,
+        uiController.getBotCount(),
+      );
+      await launchArenaSession();
+    },
+    onReturnToLobby: () => {
+      teardownArenaView();
+      if (uiController.getIsMockMode()) {
+        connectLobbySession(
+          lastJoinedPlayerName,
+          true,
+          uiController.getBotCount(),
+        );
+      }
+    },
+    onReturnToMenu: () => {
+      teardownActiveSession();
+    },
+  },
+  initialUrlMock,
+);
+
+uiController.mount();

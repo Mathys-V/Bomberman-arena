@@ -248,4 +248,122 @@ describe("MockNetworkManager", () => {
     // Aucun événement supplémentaire (ni bot, ni explosion) après disconnect
     expect(callback).toHaveBeenCalledTimes(1);
   });
+
+  it("simule une partie complète (Lobby Ready, Start, Bonus, Bombe limite et Game Over)", () => {
+    const smallMap = [
+      "..B..",
+      ".#.#.",
+      ".....",
+      ".#.#.",
+      ".....",
+    ];
+    const mock = new MockNetworkManager(smallMap, 1000, 2, {
+      fullSimulation: true,
+      p1Start: { x: 0, y: 0 },
+      p2Start: { x: 4, y: 4 },
+      bonusDropChance: 1.0, // garantit le spawn d'un bonus à la casse détruite
+    });
+    const events: Array<{ event?: string; data?: Record<string, unknown> }> = [];
+    mock.listen((msg) => {
+      events.push(msg as { event?: string; data?: Record<string, unknown> });
+    });
+
+    mock.sendMessage({ type: "JOIN_LOBBY", payload: { playerName: "Lukas" } });
+    mock.sendMessage({ type: "PLAYER_READY", payload: { ready: true } });
+    mock.sendMessage({ type: "START_GAME", payload: {} });
+
+    expect(events.some((e) => e.event === "GAME_STARTED")).toBe(true);
+
+    // Pose bombe en (0,0), essaye d'en poser une 2e (limitée à 1)
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    expect(events.filter((e) => e.event === "BOMB_PLACED")).toHaveLength(1);
+
+    // Recule puis se place à côté pour ne pas rester sur la bombe, puis ramasse le bonus en (2,0)
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "RIGHT" } });
+    // Ne peut pas revenir sur la bombe en (0,0)
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "LEFT" } });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "DOWN" } });
+    // Se cache en (0,1)? Non, (1,0) puis (1,1) est mur! Va à (2,0)? B en (2,0)! Donc on se met hors portée? En (0,0) rayon 2 touche (2,0) et (0,2)!
+    // On avance à (1,0) avant explosion pour tester l'élimination de J1 et GAME_OVER!
+    jest.advanceTimersByTime(1000);
+
+    expect(events.some((e) => e.event === "BONUS_SPAWNED")).toBe(true);
+    expect(events.some((e) => e.event === "PLAYER_ELIMINATED")).toBe(true);
+    expect(events.some((e) => e.event === "GAME_OVER")).toBe(true);
+
+    mock.disconnect();
+  });
+
+  it("gère le ramassage des bonus BOMB_UP et FIRE_UP et les tirs autonomes du bot", () => {
+    const laneMap = [
+      ".B.....",
+      "..#.#.#",
+      ".......",
+      ".#.#.#.",
+      ".......",
+    ];
+    const mock = new MockNetworkManager(laneMap, 500, 1, {
+      fullSimulation: true,
+      p1Start: { x: 0, y: 0 },
+      p2Start: { x: 6, y: 4 },
+      bonusDropChance: 1.0,
+    });
+    const events: Array<{ event?: string; data?: Record<string, unknown> }> = [];
+    mock.listen((msg) => {
+      events.push(msg as { event?: string; data?: Record<string, unknown> });
+    });
+
+    mock.sendMessage({ type: "START_GAME", payload: {} });
+    // Pose bombe en (0,0) qui touche (1,0) (caisse B), J1 s'éloigne en (0,2)
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "DOWN" } });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "DOWN" } });
+    jest.advanceTimersByTime(500);
+
+    // Bonus BOMB_UP apparu en (1,0), J1 va le chercher : (0,2)->(0,1)->(0,0)->(1,0)
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "UP" } });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "UP" } });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "RIGHT" } });
+
+    expect(events.some((e) => e.event === "BONUS_COLLECTED")).toBe(true);
+
+    // Fait patrouiller le bot sur une carte contenant une caisse adjacente
+    const botBombMap = [
+      "......B".split("").join(""),
+      ".#.#.#.",
+      ".......",
+      ".#.#.#.",
+      ".....B.",
+    ];
+    const botMock = new MockNetworkManager(botBombMap, 1000, 2, {
+      fullSimulation: true,
+      p1Start: { x: 0, y: 0 },
+      p2Start: { x: 6, y: 4 },
+      botCount: 2,
+      bonusDropChance: 0.2,
+    });
+    const botEvents: Array<{ event?: string; data?: Record<string, unknown> }> = [];
+    botMock.listen((msg) => {
+      botEvents.push(msg as { event?: string; data?: Record<string, unknown> });
+    });
+
+    botMock.sendMessage({ type: "SET_BOT_COUNT", payload: { botCount: 3 } });
+    expect(botEvents.some((e) => e.event === "LOBBY_UPDATED")).toBe(true);
+
+    botMock.sendMessage({ type: "START_GAME", payload: {} });
+    botMock.startBotSimulation(200);
+    jest.advanceTimersByTime(600);
+    expect(
+      botEvents.some(
+        (e) =>
+          e.event === "BOMB_PLACED" &&
+          typeof e.data?.playerId === "string" &&
+          e.data.playerId !== "p1",
+      ),
+    ).toBe(true);
+
+    mock.disconnect();
+    botMock.disconnect();
+  });
 });

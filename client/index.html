@@ -11,40 +11,222 @@
   </head>
   <body>
     <main>
+      <!-- Écran Menu Principal -->
       <section
         id="home-screen"
         class="home-screen"
+        data-cy="menu-screen"
         aria-labelledby="page-title"
       >
         <div class="hero">
           <div class="hero-copy">
             <div class="title-row">
-              <h1 id="page-title">
-                Bomberman<br /><span>Arena</span>
+              <h1 id="page-title" data-cy="title">
+                Bomberman <span>Arena</span>
               </h1>
               <span class="title-character" aria-hidden="true"></span>
             </div>
 
-            <button id="play-button" class="play-button" type="button">
-              <span>Jouer</span>
-              <span class="play-arrow" aria-hidden="true">→</span>
+            <div class="mode-selector" role="group" aria-label="Mode de jeu">
+              <button
+                id="mode-online-btn"
+                class="mode-pill is-active"
+                type="button"
+              >
+                En ligne (Serveur)
+              </button>
+              <button
+                id="mode-mock-btn"
+                class="mode-pill"
+                type="button"
+              >
+                Hors-ligne (Démo Bot)
+              </button>
+            </div>
+            <p id="mode-description" class="mode-description">
+              Mode Réseau : connexion temps réel au serveur WebSocket Node.js (2 à 4 joueurs).
+            </p>
+
+            <!-- Formulaire de saisie du pseudo -->
+            <form id="menu-form" class="menu-form" onsubmit="return false;">
+              <div class="input-group">
+                <input
+                  id="pseudo-input"
+                  data-cy="pseudo-input"
+                  class="menu-input"
+                  type="text"
+                  placeholder="Entrez votre pseudo"
+                  maxlength="15"
+                  autocomplete="off"
+                />
+                <button
+                  id="join-btn"
+                  data-cy="join-btn"
+                  class="play-button"
+                  type="submit"
+                >
+                  <span>Rejoindre</span>
+                  <span class="play-arrow" aria-hidden="true">→</span>
+                </button>
+              </div>
+              <div
+                id="error-msg"
+                data-cy="error-msg"
+                class="error-message"
+                role="alert"
+                style="display: none"
+              ></div>
+            </form>
+          </div>
+        </div>
+      </section>
+
+      <!-- Écran Lobby / Salon d'attente -->
+      <section
+        id="lobby-screen"
+        class="home-screen hidden"
+        data-cy="lobby-screen"
+        aria-labelledby="lobby-title"
+      >
+        <div class="hero">
+          <div class="hero-copy lobby-card">
+            <div class="lobby-top-bar">
+              <button
+                id="lobby-back-btn"
+                class="back-arrow-btn"
+                type="button"
+              >
+                <span aria-hidden="true">←</span>
+                <span>Retour</span>
+              </button>
+              <span id="lobby-room-badge" class="lobby-room-badge">Salon : En attente</span>
+            </div>
+
+            <h2 id="lobby-title" data-cy="lobby-title" class="lobby-title">
+              Lobby - Salon d'attente
+            </h2>
+            <p class="lobby-info">
+              Joueur : <strong id="player-name" data-cy="player-name"></strong>
+            </p>
+            <p class="lobby-status-text">
+              Statut : <span id="ready-status" data-cy="ready-status">Non prêt</span>
+            </p>
+
+            <ul id="lobby-players-list" class="lobby-players-list" aria-label="Joueurs dans le salon"></ul>
+
+            <!-- Bouton + simple pour ajouter des bots IA en mode Hors-ligne -->
+            <button
+              id="add-bot-btn"
+              class="add-bot-btn hidden"
+              type="button"
+              aria-label="Ajouter un bot"
+              title="Ajouter un adversaire IA"
+            >
+              <span aria-hidden="true">+</span>
             </button>
+
+            <div class="lobby-actions">
+              <button
+                id="ready-btn"
+                data-cy="ready-btn"
+                class="play-button play-button-secondary"
+                type="button"
+              >
+                <span>Prêt</span>
+              </button>
+              <button
+                id="play-button"
+                data-cy="start-game-btn"
+                class="play-button"
+                type="button"
+              >
+                <span>Lancer la partie</span>
+                <span class="play-arrow" aria-hidden="true">→</span>
+              </button>
+            </div>
             <output id="launch-status" class="launch-status" aria-live="polite"></output>
           </div>
         </div>
       </section>
 
+      <!-- Écran de jeu PixiJS + HUD -->
       <section
         id="game-screen"
-        class="game-screen"
+        class="game-screen hidden"
         aria-label="Partie Bomberman"
         hidden
       >
+        <header id="game-hud" class="game-hud">
+          <div class="hud-left">
+            <button id="quit-game-btn" class="back-arrow-btn" type="button">
+              <span aria-hidden="true">←</span>
+              <span>Retour</span>
+            </button>
+            <span class="hud-brand">BOMBERMAN</span>
+            <span id="hud-network-status" class="hud-network-badge">Connecté</span>
+          </div>
+
+          <div id="hud-players" class="hud-players" aria-label="Joueurs en jeu"></div>
+
+          <div class="hud-right">
+            <div class="hud-stats" title="Bonus collectés">
+              <span class="hud-stat" title="Bombes max">
+                <span class="hud-boost-icon hud-icon-bomb" aria-hidden="true"></span>
+                <strong id="hud-stat-bombs">1</strong>
+              </span>
+              <span class="hud-stat" title="Portée de flamme">
+                <span class="hud-boost-icon hud-icon-fire" aria-hidden="true"></span>
+                <strong id="hud-stat-flame">2</strong>
+              </span>
+              <span class="hud-stat" title="Vitesse">
+                <span class="hud-boost-icon hud-icon-speed" aria-hidden="true"></span>
+                <strong id="hud-stat-speed">1</strong>
+              </span>
+            </div>
+            <span class="hud-controls-hint">ZQSD / Flèches • Espace : Bombe</span>
+          </div>
+        </header>
+
         <div
           id="game-board"
           class="game-board"
           aria-label="Carte de jeu Bomberman"
         ></div>
+
+        <!-- Modale Fin de Partie -->
+        <div
+          id="game-over-modal"
+          class="game-over-modal hidden"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="game-over-title"
+          hidden
+        >
+          <div class="game-over-card">
+            <h2 id="game-over-title" class="game-over-title">FIN DE PARTIE</h2>
+            <p id="game-over-subtitle" class="game-over-subtitle"></p>
+            <div class="lobby-actions">
+              <button id="replay-btn" class="play-button" type="button">
+                <span>Rejouer</span>
+                <span class="play-arrow" aria-hidden="true">↻</span>
+              </button>
+              <button
+                id="back-lobby-btn"
+                class="play-button play-button-secondary"
+                type="button"
+              >
+                <span>← Lobby</span>
+              </button>
+              <button
+                id="back-menu-btn"
+                class="play-button play-button-secondary"
+                type="button"
+              >
+                <span>← Menu</span>
+              </button>
+            </div>
+          </div>
+        </div>
       </section>
     </main>
     <script type="module" src="/src/main.ts"></script>

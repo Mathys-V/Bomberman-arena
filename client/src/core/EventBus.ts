@@ -1,9 +1,13 @@
 import {
   BombExplodedEvent,
   BombPlacedEvent,
+  BonusCollectedEvent,
+  BonusSpawnedEvent,
   GameOverEvent,
+  GameStartedEvent,
   GridUpdateEvent,
   LobbyUpdateEvent,
+  PlayerEliminatedEvent,
   PlayerPositionUpdate,
 } from "../types/game";
 
@@ -13,10 +17,14 @@ import {
  */
 export interface GameEvents {
   "player:moved": PlayerPositionUpdate;
+  "player:eliminated": PlayerEliminatedEvent;
   "bomb:placed": BombPlacedEvent;
   "bomb:exploded": BombExplodedEvent;
+  "bonus:spawned": BonusSpawnedEvent;
+  "bonus:collected": BonusCollectedEvent;
   "grid:updated": GridUpdateEvent;
   "lobby:updated": LobbyUpdateEvent;
+  "game:started": GameStartedEvent;
   "game:over": GameOverEvent;
   "network:status": "connected" | "disconnected" | "error";
 }

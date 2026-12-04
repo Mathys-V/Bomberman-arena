@@ -132,6 +132,48 @@ describe("MessageDispatcher", () => {
     });
   });
 
+  it("route BONUS_SPAWNED, BONUS_COLLECTED, PLAYER_ELIMINATED et GAME_STARTED", () => {
+    const spawnCb = jest.fn();
+    const collectCb = jest.fn();
+    const elimCb = jest.fn();
+    const startCb = jest.fn();
+
+    eventBus.on("bonus:spawned", spawnCb);
+    eventBus.on("bonus:collected", collectCb);
+    eventBus.on("player:eliminated", elimCb);
+    eventBus.on("game:started", startCb);
+
+    expect(
+      dispatcher.dispatch({
+        event: "BONUS_SPAWNED",
+        data: { bonusId: "bon-1", type: "BOMB_UP", x: 2, y: 3 },
+      }),
+    ).toBe(true);
+    expect(
+      dispatcher.dispatch({
+        event: "BONUS_COLLECTED",
+        data: { bonusId: "bon-1", playerId: "p1", type: "BOMB_UP" },
+      }),
+    ).toBe(true);
+    expect(
+      dispatcher.dispatch({
+        event: "PLAYER_ELIMINATED",
+        data: { playerId: "p2", x: 4, y: 4 },
+      }),
+    ).toBe(true);
+    expect(
+      dispatcher.dispatch({
+        event: "GAME_STARTED",
+        data: { lobbyId: "room-1", players: [] },
+      }),
+    ).toBe(true);
+
+    expect(spawnCb).toHaveBeenCalledTimes(1);
+    expect(collectCb).toHaveBeenCalledTimes(1);
+    expect(elimCb).toHaveBeenCalledTimes(1);
+    expect(startCb).toHaveBeenCalledTimes(1);
+  });
+
   it("retourne false pour un événement inconnu ou malformé", () => {
     expect(dispatcher.dispatch({ event: "UNKNOWN", data: {} })).toBe(false);
     expect(dispatcher.dispatch(null)).toBe(false);
