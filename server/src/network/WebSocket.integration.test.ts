@@ -43,4 +43,38 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
       }
     });
   });
+
+  it("devrait diffuser POSITION_UPDATED à un second client connecté (Broadcast)", (done) => {
+    const clientA = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    const clientB = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    let connectedCount = 0;
+
+    const trySendMove = () => {
+      connectedCount += 1;
+      if (connectedCount === 2) {
+        clientA.send(
+          JSON.stringify({
+            event: "PLAYER_MOVE",
+            data: { direction: "DOWN", playerId: "p_broadcast", x: 0, y: 0 },
+          })
+        );
+      }
+    };
+
+    clientA.on("open", trySendMove);
+    clientB.on("open", trySendMove);
+
+    clientB.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString());
+      if (
+        response.event === "POSITION_UPDATED" &&
+        response.data?.playerId === "p_broadcast"
+      ) {
+        expect(response.data.direction).toBe("DOWN");
+        clientA.close();
+        clientB.close();
+        done();
+      }
+    });
+  });
 });
