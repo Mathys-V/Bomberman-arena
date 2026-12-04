@@ -5,6 +5,12 @@ import { Grid } from '../engine/Grid';
 describe('EventRouter (WebSocket Logic)', () => {
   beforeEach(() => {
     EventRouter.reset();
+    // Grille déterministe pour éviter les échecs aléatoires liés à la génération de caisses
+    const deterministicGrid = new Grid(13, 13);
+    const layout = deterministicGrid.getLayout();
+    layout[3][1] = 0;
+    layout[3][2] = 0;
+    EventRouter.setGrid(deterministicGrid);
   });
 
   it('doit traiter correctement l événement JOIN_LOBBY', () => {
