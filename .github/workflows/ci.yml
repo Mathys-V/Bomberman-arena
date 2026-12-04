@@ -82,9 +82,7 @@ jobs:
         uses: cypress-io/github-action@v6
         with:
           working-directory: ./client
-          start: npm run dev
-          wait-on: "http://127.0.0.1:5173"
-          wait-on-timeout: 120
+          command: npm run test:e2e
           record: false
 
       - name: Sauvegarde des captures en cas d'échec

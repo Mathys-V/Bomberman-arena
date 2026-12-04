@@ -29,6 +29,6 @@
     "test:coverage": "jest --coverage",
     "cypress:open": "cypress open",
     "cypress:run": "cypress run",
-    "test:e2e": "start-server-and-test dev http://localhost:5173 cypress:run"
+    "test:e2e": "start-server-and-test dev http://127.0.0.1:5173 cypress:run"
   }
 }
