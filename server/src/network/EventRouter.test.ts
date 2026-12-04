@@ -1,5 +1,6 @@
 // server/src/network/EventRouter.test.ts
 import { EventRouter } from './EventRouter';
+import { Grid } from '../engine/Grid';
 
 describe('EventRouter (WebSocket Logic)', () => {
   it('doit traiter correctement l événement JOIN_LOBBY', () => {
@@ -65,6 +66,53 @@ describe('EventRouter (WebSocket Logic)', () => {
     expect(data.playerId).toBe('p1');
     expect(data.x).toBe(1);
     expect(data.y).toBe(3);
+  });
+
+  it('doit traiter correctement l événement PLACE_BOMB et renvoyer BOMB_PLACED', () => {
+    const raw = JSON.stringify({
+      event: 'PLACE_BOMB',
+      data: { playerId: 'p1', x: 4, y: 5 }
+    });
+
+    const response = EventRouter.handleMessage(raw);
+
+    expect(response).not.toBeNull();
+    expect(response?.event).toBe('BOMB_PLACED');
+
+    const data = response?.data as {
+      playerId: string;
+      x: number;
+      y: number;
+    };
+
+    expect(data.playerId).toBe('p1');
+    expect(data.x).toBe(4);
+    expect(data.y).toBe(5);
+  });
+
+  it('doit utiliser la grille injectée via setGrid() pour valider les collisions', () => {
+    const customGrid = new Grid(13, 13);
+    const layout = customGrid.getLayout();
+    layout[0][0] = 0;
+    layout[0][1] = 0; // Case libre à droite
+    layout[1][0] = 1; // Mur en bas
+    EventRouter.setGrid(customGrid);
+
+    // Déplacement valide vers (1, 0)
+    const moveRight = EventRouter.handleMessage(JSON.stringify({
+      event: 'PLAYER_MOVE',
+      data: { direction: 'RIGHT', playerId: 'p_grid_test', x: 0, y: 0 }
+    }));
+    expect((moveRight?.data as { x: number; y: number }).x).toBe(1);
+    expect((moveRight?.data as { x: number; y: number }).y).toBe(0);
+
+    // Déplacement bloqué par le mur vers (0, 1) depuis (0, 0)
+    const moveDown = EventRouter.handleMessage(JSON.stringify({
+      event: 'PLAYER_MOVE',
+      data: { direction: 'DOWN', playerId: 'p_grid_blocked', x: 0, y: 0 }
+    }));
+    expect((moveDown?.data as { x: number; y: number }).x).toBe(0);
+    expect((moveDown?.data as { x: number; y: number }).y).toBe(0);
   });
 
   it('doit renvoyer UNKNOWN_EVENT pour un événement non reconnu', () => {
