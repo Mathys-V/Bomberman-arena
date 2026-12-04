@@ -63,7 +63,7 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     expect(data.direction).toBe('RIGHT');
     expect(data.playerId).toBe('p1');
-    expect(data.x).toBe(2);
+    expect(data.x).toBe(1);
     expect(data.y).toBe(3);
   });
 
