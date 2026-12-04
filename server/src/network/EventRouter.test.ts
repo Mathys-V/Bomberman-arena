@@ -1,9 +1,10 @@
 // server/src/network/EventRouter.test.ts
-import { EventRouter } from './EventRouter';
+import { EventRouter, LobbyPlayer } from './EventRouter';
 import { Grid } from '../engine/Grid';
 
 describe('EventRouter (WebSocket Logic)', () => {
   beforeEach(() => {
+    EventRouter.reset();
     // Grille déterministe pour isoler chaque test et éviter tout effet de bord
     const deterministicGrid = new Grid(13, 13);
     const layout = deterministicGrid.getLayout();
@@ -15,6 +16,7 @@ describe('EventRouter (WebSocket Logic)', () => {
   afterEach(() => {
     EventRouter.setGrid(new Grid(13, 13));
   });
+
   it('doit traiter correctement l événement JOIN_LOBBY', () => {
     const raw = JSON.stringify({
       event: 'JOIN_LOBBY',
@@ -28,11 +30,17 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     const data = response?.data as {
       lobbyId: string;
-      players: Array<{ name: string }>;
+      status: string;
+      players: LobbyPlayer[];
     };
 
     expect(data.lobbyId).toBe('room_123');
+    expect(data.status).toBe('waiting');
+    expect(data.players).toHaveLength(1);
     expect(data.players[0].name).toBe('Player');
+    expect(data.players[0].ready).toBe(false);
+    expect(data.players[0].x).toBe(0);
+    expect(data.players[0].y).toBe(0);
   });
 
   it('doit appliquer les valeurs par défaut pour JOIN_LOBBY si data est incomplet', () => {
@@ -48,7 +56,7 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     const data = response?.data as {
       lobbyId: string;
-      players: Array<{ id: string; name: string }>;
+      players: LobbyPlayer[];
     };
 
     expect(data.lobbyId).toBe('default_room');
@@ -56,10 +64,119 @@ describe('EventRouter (WebSocket Logic)', () => {
     expect(data.players[0].name).toBe('Player');
   });
 
-  it('doit traiter correctement l événement PLAYER_MOVE', () => {
+  it('doit maintenir la liste des joueurs jusqu à 4 et refuser le 5e joueur', () => {
+    for (let i = 1; i <= 4; i++) {
+      const res = EventRouter.handleMessage(
+        JSON.stringify({
+          event: 'JOIN_LOBBY',
+          data: { lobbyId: 'arena_1', playerId: `p${i}`, name: `Joueur ${i}` }
+        })
+      );
+      expect(res?.event).toBe('LOBBY_UPDATED');
+      const data = res?.data as { players: LobbyPlayer[] };
+      expect(data.players).toHaveLength(i);
+    }
+
+    const fifth = EventRouter.handleMessage(
+      JSON.stringify({
+        event: 'JOIN_LOBBY',
+        data: { lobbyId: 'arena_1', playerId: 'p5', name: 'Joueur 5' }
+      })
+    );
+    expect(fifth?.event).toBe('ERROR');
+    expect((fifth?.data as { code: string }).code).toBe('LOBBY_FULL');
+  });
+
+  it('doit mettre à jour le statut ready via PLAYER_READY et rejeter un joueur inconnu', () => {
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p1', name: 'Alice' } })
+    );
+
+    const readyRes = EventRouter.handleMessage(
+      JSON.stringify({ event: 'PLAYER_READY', data: { playerId: 'p1', ready: true } })
+    );
+    expect(readyRes?.event).toBe('LOBBY_UPDATED');
+    expect((readyRes?.data as { players: LobbyPlayer[] }).players[0].ready).toBe(true);
+
+    const toggleRes = EventRouter.handleMessage(
+      JSON.stringify({ event: 'PLAYER_READY', data: { playerId: 'p1' } })
+    );
+    expect((toggleRes?.data as { players: LobbyPlayer[] }).players[0].ready).toBe(false);
+
+    const unknownRes = EventRouter.handleMessage(
+      JSON.stringify({ event: 'PLAYER_READY', data: { playerId: 'ghost' } })
+    );
+    expect(unknownRes?.event).toBe('ERROR');
+    expect((unknownRes?.data as { code: string }).code).toBe('PLAYER_NOT_FOUND');
+  });
+
+  it('doit refuser START_GAME si moins de 2 joueurs ou si tous ne sont pas prêts', () => {
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p1', name: 'Alice', ready: true } })
+    );
+
+    const notEnough = EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+    expect(notEnough?.event).toBe('ERROR');
+    expect((notEnough?.data as { code: string }).code).toBe('NOT_ENOUGH_PLAYERS');
+
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p2', name: 'Bob', ready: false } })
+    );
+
+    const notReady = EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+    expect(notReady?.event).toBe('ERROR');
+    expect((notReady?.data as { code: string }).code).toBe('PLAYERS_NOT_READY');
+  });
+
+  it('doit lancer la partie et diffuser la grille 13x13 via GAME_STATE quand tout le monde est prêt', () => {
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { lobbyId: 'room_42', playerId: 'p1', name: 'Alice', ready: true } })
+    );
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { lobbyId: 'room_42', playerId: 'p2', name: 'Bob', ready: true } })
+    );
+
+    const startRes = EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+    expect(startRes?.event).toBe('GAME_STATE');
+
+    const data = startRes?.data as {
+      lobbyId: string;
+      status: string;
+      width: number;
+      height: number;
+      grid: number[][];
+      players: LobbyPlayer[];
+    };
+
+    expect(data.lobbyId).toBe('room_42');
+    expect(data.status).toBe('playing');
+    expect(data.width).toBe(13);
+    expect(data.height).toBe(13);
+    expect(data.grid).toHaveLength(13);
+    expect(data.grid[0]).toHaveLength(13);
+    expect(data.grid).toEqual(EventRouter.getGrid().getLayout());
+    expect(data.players).toHaveLength(2);
+    expect(data.players[0]).toMatchObject({ id: 'p1', x: 0, y: 0 });
+    expect(data.players[1]).toMatchObject({ id: 'p2', x: 12, y: 0 });
+  });
+
+  it('doit renvoyer la grille courante sur GET_GRID', () => {
+    const customGrid = new Grid(13, 13);
+    EventRouter.setGrid(customGrid);
+
+    const res = EventRouter.handleMessage(JSON.stringify({ event: 'GET_GRID', data: {} }));
+    expect(res?.event).toBe('GRID_UPDATED');
+
+    const data = res?.data as { width: number; height: number; grid: number[][] };
+    expect(data.width).toBe(13);
+    expect(data.height).toBe(13);
+    expect(data.grid).toEqual(customGrid.getLayout());
+  });
+
+  it('doit traiter correctement l événement PLAYER_MOVE en zone libre', () => {
     const raw = JSON.stringify({
       event: 'PLAYER_MOVE',
-      data: { direction: 'RIGHT', playerId: 'p1', x: 2, y: 3 }
+      data: { direction: 'RIGHT', playerId: 'p1', x: 0, y: 0 }
     });
 
     const response = EventRouter.handleMessage(raw);
@@ -76,8 +193,8 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     expect(data.direction).toBe('RIGHT');
     expect(data.playerId).toBe('p1');
-    expect(data.x).toBe(2);
-    expect(data.y).toBe(3);
+    expect(data.x).toBe(1);
+    expect(data.y).toBe(0);
   });
 
   it('doit traiter correctement l événement PLACE_BOMB et renvoyer BOMB_PLACED', () => {
