@@ -1,7 +1,16 @@
 // server/src/network/EventRouter.test.ts
 import { EventRouter } from './EventRouter';
+import { Grid } from '../engine/Grid';
 
 describe('EventRouter (WebSocket Logic)', () => {
+  beforeEach(() => {
+    // Grille déterministe pour éviter les échecs aléatoires liés à la génération de caisses
+    const deterministicGrid = new Grid(13, 13);
+    const layout = deterministicGrid.getLayout();
+    layout[3][1] = 0;
+    layout[3][2] = 0;
+    EventRouter.setGrid(deterministicGrid);
+  });
   it('doit traiter correctement l événement JOIN_LOBBY', () => {
     const raw = JSON.stringify({
       event: 'JOIN_LOBBY',
@@ -63,7 +72,7 @@ describe('EventRouter (WebSocket Logic)', () => {
 
     expect(data.direction).toBe('RIGHT');
     expect(data.playerId).toBe('p1');
-    expect(data.x).toBe(1);
+    expect(data.x).toBe(2);
     expect(data.y).toBe(3);
   });
 
