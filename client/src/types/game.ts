@@ -141,6 +141,14 @@ export interface GameStartedEvent {
 }
 
 /**
+ * Données décrivant une erreur applicative renvoyée par le serveur.
+ */
+export interface ServerErrorEvent {
+  readonly code: string;
+  readonly message: string;
+}
+
+/**
  * Données décrivant la fin d'une partie.
  */
 export interface GameOverEvent {
@@ -653,15 +661,19 @@ export function parseLobbyUpdated(raw: unknown): LobbyUpdateEvent | null {
 function parseSpawnPosition(value: unknown): PlayerPositionUpdate | null {
   if (
     !isRecord(value) ||
-    typeof value.playerId !== "string" ||
     typeof value.x !== "number" ||
     typeof value.y !== "number"
   ) {
     return null;
   }
+  const playerId =
+    readOptionalString(value.playerId) ?? readOptionalString(value.id);
+  if (!playerId) {
+    return null;
+  }
   const direction = isDirection(value.direction) ? value.direction : undefined;
   return {
-    playerId: value.playerId,
+    playerId,
     x: value.x,
     y: value.y,
     direction,
@@ -669,14 +681,18 @@ function parseSpawnPosition(value: unknown): PlayerPositionUpdate | null {
 }
 
 /**
- * Analyse et extrait l'événement de lancement de partie (`GAME_STARTED`).
+ * Analyse et extrait l'événement de lancement de partie (`GAME_STARTED` ou `GAME_STATE`).
  *
  * @param raw Données brutes reçues du réseau.
  * @returns Un objet GameStartedEvent typé ou null si non valide.
  */
 export function parseGameStarted(raw: unknown): GameStartedEvent | null {
   const envelope = extractEnvelope(raw);
-  if (envelope?.eventName !== "GAME_STARTED") {
+  if (
+    !envelope ||
+    (envelope.eventName !== "GAME_STARTED" &&
+      envelope.eventName !== "GAME_STATE")
+  ) {
     return null;
   }
 
@@ -697,6 +713,25 @@ export function parseGameStarted(raw: unknown): GameStartedEvent | null {
     lobbyId: readNonEmptyString(content.lobbyId, "default_room"),
     players,
     grid,
+  };
+}
+
+/**
+ * Analyse et extrait une erreur explicite envoyée par le serveur (`ERROR`).
+ *
+ * @param raw Données brutes reçues du réseau.
+ * @returns Un objet ServerErrorEvent typé ou null si non valide.
+ */
+export function parseServerError(raw: unknown): ServerErrorEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "ERROR") {
+    return null;
+  }
+
+  const { content } = envelope;
+  return {
+    code: readNonEmptyString(content.code, "SERVER_ERROR"),
+    message: readNonEmptyString(content.message, "Erreur serveur inconnue."),
   };
 }
 

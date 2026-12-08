@@ -5,9 +5,11 @@ import {
   BonusCollectedEvent,
   BonusType,
   GameOverEvent,
+  GameStartedEvent,
   LobbyPlayerInfo,
   LobbyUpdateEvent,
   PlayerEliminatedEvent,
+  ServerErrorEvent,
 } from "../types/game";
 
 /**
@@ -22,6 +24,7 @@ export interface UiActions {
   readonly onBotCountChange?: (botCount: number) => void;
   readonly onToggleReady: (isReady: boolean) => void;
   readonly onStartGame: () => Promise<void>;
+  readonly onRemoteGameStarted?: (event: GameStartedEvent) => Promise<void>;
   readonly onReplay: () => Promise<void>;
   readonly onReturnToLobby?: () => void;
   readonly onReturnToMenu: () => void;
@@ -286,8 +289,14 @@ export class GameUiController {
       this.eventBus.on("player:eliminated", (event) => {
         this.handlePlayerEliminated(event);
       }),
+      this.eventBus.on("game:started", (event) => {
+        this.handleRemoteGameStarted(event);
+      }),
       this.eventBus.on("game:over", (event) => {
         this.renderGameOver(event);
+      }),
+      this.eventBus.on("server:error", (event) => {
+        this.handleServerError(event);
       }),
     );
   }
@@ -703,14 +712,75 @@ export class GameUiController {
     }
 
     if (this.gameOverSubtitle) {
-      this.gameOverSubtitle.textContent =
-        event.reason ??
-        (winnerNorm
-          ? `Vainqueur : ${this.hudPlayers.get(winnerNorm)?.name ?? winnerNorm}`
-          : "Aucun survivant dans l'arène.");
+      this.gameOverSubtitle.textContent = this.formatGameOverReason(
+        event.reason,
+        winnerNorm,
+      );
     }
 
     this.gameOverModal.hidden = false;
+  }
+
+  private formatGameOverReason(
+    reason: string | undefined,
+    winnerNorm: string | null,
+  ): string {
+    if (reason && reason !== "LAST_SURVIVOR" && reason !== "DRAW") {
+      return reason;
+    }
+    if (winnerNorm) {
+      return `Vainqueur : ${this.hudPlayers.get(winnerNorm)?.name ?? winnerNorm}`;
+    }
+    return "Aucun survivant dans l'arène.";
+  }
+
+  private handleRemoteGameStarted(event: GameStartedEvent): void {
+    const needsArenaMount = this.gameScreen?.hidden ?? false;
+    const modalWasVisible =
+      this.gameOverModal !== null && !this.gameOverModal.hidden;
+    if (!needsArenaMount && !modalWasVisible) {
+      return;
+    }
+
+    this.resetStats();
+    for (const player of this.hudPlayers.values()) {
+      player.alive = true;
+    }
+    if (this.gameScreen) {
+      this.gameScreen.hidden = false;
+    }
+    this.lobbyScreen?.classList.add("hidden");
+    this.homeScreen?.classList.add("hidden");
+    this.hideGameOverModal();
+    this.renderHudPlayers();
+    this.renderNetworkStatus(
+      this.isMockMode ? "connected" : this.networkStatus,
+    );
+    if (this.launchStatus) {
+      delete this.launchStatus.dataset.error;
+      this.launchStatus.textContent = "";
+    }
+
+    if (needsArenaMount) {
+      void this.actions.onRemoteGameStarted?.(event);
+    }
+  }
+
+  private handleServerError(event: ServerErrorEvent): void {
+    const isLobbyStartError =
+      event.code === "NOT_ENOUGH_PLAYERS" ||
+      event.code === "PLAYERS_NOT_READY";
+    if (!isLobbyStartError) {
+      return;
+    }
+
+    if (this.gameScreen && !this.gameScreen.hidden) {
+      this.returnToLobby();
+    }
+    if (this.launchStatus) {
+      this.launchStatus.dataset.error = "true";
+      this.launchStatus.textContent = event.message;
+    }
   }
 
   private hideGameOverModal(): void {

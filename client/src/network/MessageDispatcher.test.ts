@@ -175,6 +175,25 @@ describe("MessageDispatcher", () => {
         data: { lobbyId: "room-1", players: [] },
       }),
     ).toBe(true);
+    expect(
+      dispatcher.dispatch({
+        event: "GAME_STATE",
+        data: {
+          lobbyId: "default_room",
+          players: [{ id: "player-1", x: 0, y: 0 }],
+          grid: [[0]],
+        },
+      }),
+    ).toBe(true);
+
+    const errCb = jest.fn();
+    eventBus.on("server:error", errCb);
+    expect(
+      dispatcher.dispatch({
+        event: "ERROR",
+        data: { code: "NOT_ENOUGH_PLAYERS", message: "2 joueurs min" },
+      }),
+    ).toBe(true);
 
     expect(spawnCb).toHaveBeenCalledTimes(1);
     expect(collectCb).toHaveBeenCalledTimes(1);
@@ -184,7 +203,11 @@ describe("MessageDispatcher", () => {
       type: "BOMB_UP",
     });
     expect(elimCb).toHaveBeenCalledTimes(1);
-    expect(startCb).toHaveBeenCalledTimes(1);
+    expect(startCb).toHaveBeenCalledTimes(2);
+    expect(errCb).toHaveBeenCalledWith({
+      code: "NOT_ENOUGH_PLAYERS",
+      message: "2 joueurs min",
+    });
   });
 
   it("retourne false pour un événement inconnu ou malformé", () => {

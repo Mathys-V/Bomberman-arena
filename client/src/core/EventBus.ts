@@ -10,6 +10,7 @@ import {
   LobbyUpdateEvent,
   PlayerEliminatedEvent,
   PlayerPositionUpdate,
+  ServerErrorEvent,
 } from "../types/game";
 
 /**
@@ -28,6 +29,7 @@ export interface GameEvents {
   "lobby:updated": LobbyUpdateEvent;
   "game:started": GameStartedEvent;
   "game:over": GameOverEvent;
+  "server:error": ServerErrorEvent;
   "network:status": "connected" | "disconnected" | "error";
 }
 

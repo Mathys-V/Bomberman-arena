@@ -13,6 +13,7 @@ import {
   parseLobbyUpdated,
   parsePlayerEliminated,
   parsePositionUpdated,
+  parseServerError,
 } from "./game";
 
 describe("game types & validators", () => {
@@ -383,7 +384,7 @@ describe("game types & validators", () => {
       ).toBeNull();
     });
 
-    it("analyse GAME_STARTED et filtre les spawns invalides", () => {
+    it("analyse GAME_STARTED / GAME_STATE (format serveur id) et filtre les spawns invalides", () => {
       expect(
         parseGameStarted({
           event: "GAME_STARTED",
@@ -401,7 +402,31 @@ describe("game types & validators", () => {
         players: [{ playerId: "p1", x: 0, y: 0, direction: "DOWN" }],
         grid: [[0, 1]],
       });
+      expect(
+        parseGameStarted({
+          event: "GAME_STATE",
+          data: {
+            lobbyId: "default_room",
+            players: [{ id: "player-ab", name: "Lukas", ready: true, x: 12, y: 0 }],
+            grid: [[0, 2]],
+          },
+        }),
+      ).toEqual({
+        lobbyId: "default_room",
+        players: [{ playerId: "player-ab", x: 12, y: 0, direction: undefined }],
+        grid: [[0, 2]],
+      });
       expect(parseGameStarted({ event: "OTHER", data: {} })).toBeNull();
+    });
+
+    it("analyse ERROR serveur avec code et message", () => {
+      expect(
+        parseServerError({
+          event: "ERROR",
+          data: { code: "PLAYERS_NOT_READY", message: "Pas prêt" },
+        }),
+      ).toEqual({ code: "PLAYERS_NOT_READY", message: "Pas prêt" });
+      expect(parseServerError({ event: "OTHER", data: {} })).toBeNull();
     });
   });
 });
