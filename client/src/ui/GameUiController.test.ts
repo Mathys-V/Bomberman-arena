@@ -66,6 +66,7 @@ describe("GameUiController", () => {
       onBotCountChange: jest.fn(),
       onToggleReady: jest.fn(),
       onStartGame: jest.fn().mockResolvedValue(undefined),
+      onRemoteGameStarted: jest.fn().mockResolvedValue(undefined),
       onReplay: jest.fn().mockResolvedValue(undefined),
       onReturnToLobby: jest.fn(),
       onReturnToMenu: jest.fn(),
@@ -309,5 +310,67 @@ describe("GameUiController", () => {
     document.querySelector<HTMLButtonElement>("#back-lobby-btn")!.click();
     expect(actions.onReturnToLobby).toHaveBeenCalledTimes(2);
     expect(lobby.classList.contains("hidden")).toBe(false);
+  });
+
+  it("ouvre l'arène sur réception passive de game:started, gère SKULL, LAST_SURVIVOR et ERROR serveur", async () => {
+    const input = document.querySelector<HTMLInputElement>("#pseudo-input")!;
+    input.value = "Julie";
+    document.querySelector<HTMLButtonElement>("#join-btn")!.click();
+
+    const lobby = document.querySelector<HTMLElement>("#lobby-screen")!;
+    const gameScreen = document.querySelector<HTMLElement>("#game-screen")!;
+
+    // Client 2 reçoit GAME_STATE à distance pendant qu'il est au lobby
+    eventBus.emit("game:started", {
+      lobbyId: "default_room",
+      players: [{ playerId: "p2", x: 12, y: 0 }],
+      grid: [[0]],
+    });
+    expect(gameScreen.hidden).toBe(false);
+    expect(lobby.classList.contains("hidden")).toBe(true);
+    expect(actions.onRemoteGameStarted).toHaveBeenCalledTimes(1);
+
+    // Bonus FIRE_UP puis malus SKULL sur joueur local
+    eventBus.emit("bonus:collected", {
+      bonusId: "b1",
+      playerId: "p1",
+      type: "FIRE_UP",
+    });
+    expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("3");
+    eventBus.emit("bonus:collected", {
+      bonusId: "b2",
+      playerId: "p1",
+      type: "SKULL",
+    });
+    expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("2");
+
+    // Traduction propre de LAST_SURVIVOR et DRAW
+    eventBus.emit("game:over", { winnerId: "p1", reason: "LAST_SURVIVOR" });
+    expect(document.querySelector("#game-over-subtitle")?.textContent).toContain(
+      "Vainqueur :",
+    );
+    eventBus.emit("game:over", { winnerId: null, reason: "DRAW" });
+    expect(document.querySelector("#game-over-subtitle")?.textContent).toContain(
+      "Aucun survivant",
+    );
+
+    // Une nouvelle partie reçue depuis la modale ferme la modale proprement
+    eventBus.emit("game:started", {
+      lobbyId: "default_room",
+      players: [{ playerId: "p2", x: 12, y: 0 }],
+      grid: [[0]],
+    });
+    const modal = document.querySelector<HTMLElement>("#game-over-modal")!;
+    expect(modal.hidden).toBe(true);
+
+    // Erreur serveur au démarrage ramène au lobby avec le message d'erreur
+    eventBus.emit("server:error", {
+      code: "PLAYERS_NOT_READY",
+      message: "Tous les joueurs doivent être prêts.",
+    });
+    expect(gameScreen.hidden).toBe(true);
+    expect(document.querySelector("#launch-status")?.textContent).toBe(
+      "Tous les joueurs doivent être prêts.",
+    );
   });
 });
