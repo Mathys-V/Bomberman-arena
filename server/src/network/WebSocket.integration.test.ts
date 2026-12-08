@@ -1,10 +1,11 @@
 // server/src/network/WebSocket.integration.test.ts
 import WebSocket from "ws";
-import { gameGrid, server, wss } from "../../server";
+import { server, wss } from "../../server";
+import { EventRouter } from "./EventRouter";
 
 describe("Intégration WebSockets : Communication Client-Serveur", () => {
-  let wsClient: WebSocket;
-  let wsClient2: WebSocket;
+  let wsClient: WebSocket | null = null;
+  let wsClient2: WebSocket | null = null;
   const TEST_PORT = 8085;
 
   beforeAll((done) => {
@@ -13,10 +14,17 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     });
   });
 
+  beforeEach(() => {
+    EventRouter.reset();
+  });
+
   afterEach((done) => {
     const clients = [wsClient, wsClient2].filter(
-      (c): c is WebSocket => Boolean(c) && c.readyState !== WebSocket.CLOSED
+      (c): c is WebSocket => c !== null && c.readyState !== WebSocket.CLOSED
     );
+    wsClient = null;
+    wsClient2 = null;
+
     if (clients.length === 0) {
       done();
       return;
@@ -53,7 +61,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
         event: "PLAYER_MOVE",
         data: { direction: "RIGHT", playerId: "p1", x: 0, y: 0 },
       };
-      wsClient.send(JSON.stringify(moveEvent));
+      wsClient?.send(JSON.stringify(moveEvent));
     });
 
     wsClient.on("message", (messageData) => {
@@ -69,8 +77,46 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     });
   });
 
+  it("devrait diffuser POSITION_UPDATED à un second client connecté (Broadcast)", (done) => {
+    wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    let connectedCount = 0;
+
+    const trySendMove = () => {
+      connectedCount += 1;
+      if (connectedCount === 2) {
+        wsClient?.send(
+          JSON.stringify({
+            event: "PLAYER_MOVE",
+            data: { direction: "DOWN", playerId: "p_broadcast", x: 0, y: 0 },
+          })
+        );
+      }
+    };
+
+    wsClient.on("open", trySendMove);
+    wsClient2.on("open", trySendMove);
+    wsClient.on("error", done);
+    wsClient2.on("error", done);
+
+    wsClient2.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data?: { playerId?: string; direction?: string; y?: number };
+      };
+      if (
+        response.event === "POSITION_UPDATED" &&
+        response.data?.playerId === "p_broadcast"
+      ) {
+        expect(response.data.direction).toBe("DOWN");
+        expect(response.data.y).toBe(1);
+        done();
+      }
+    });
+  });
+
   it("devrait diffuser BOMB_PLACED puis BOMB_EXPLODED à tous les clients après PLACE_BOMB", (done) => {
-    const layout = gameGrid.getLayout();
+    const layout = EventRouter.getGrid().getLayout();
     layout[2][2] = 0;
     layout[2][3] = 2;
 
@@ -83,7 +129,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
 
     const checkDone = () => {
       if (receivedPlaced && receivedExplodedClient1 && receivedExplodedClient2) {
-        expect(gameGrid.getLayout()[2][3]).toBe(0);
+        expect(EventRouter.getGrid().getLayout()[2][3]).toBe(0);
         done();
       }
     };
@@ -91,7 +137,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     const onOpen = () => {
       openCount += 1;
       if (openCount === 2) {
-        wsClient.send(
+        wsClient?.send(
           JSON.stringify({
             event: "PLACE_BOMB",
             data: { playerId: "p1", x: 2, y: 2, radius: 1 },
@@ -130,7 +176,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
 
     wsClient.on("open", () => {
-      wsClient.send("invalide");
+      wsClient?.send("invalide");
     });
 
     wsClient.on("message", (messageData) => {

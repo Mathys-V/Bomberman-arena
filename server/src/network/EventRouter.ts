@@ -1,49 +1,103 @@
 // server/src/network/EventRouter.ts
+import { Player } from '../engine/Player';
 import { Grid } from '../engine/Grid';
 import { Bomb, ExplosionTileResult } from '../entities/Bomb';
 
+/** Message JSON envoyé par un client WebSocket. */
 export interface ClientMessage {
   event: string;
   data: Record<string, unknown>;
 }
 
+/** Message JSON renvoyé et diffusé par le serveur WebSocket. */
 export interface ServerMessage {
   event: string;
   data: Record<string, unknown>;
 }
 
-/**
- * Callback invoqué lorsqu'un événement asynchrone doit être diffusé à tous les clients.
- */
+/** Callback invoqué lorsqu'un événement asynchrone doit être diffusé à tous les clients. */
 export type BroadcastCallback = (message: ServerMessage) => void;
 
-/**
- * Options de routage permettant d'injecter la grille, le diffuseur réseau et le délai d'explosion.
- */
+/** Options de routage permettant d'injecter la grille, le diffuseur réseau et le délai d'explosion. */
 export interface HandleMessageOptions {
   grid?: Grid;
   onBroadcast?: BroadcastCallback;
   bombDelayMs?: number;
 }
 
-const DEFAULT_GRID_WIDTH = 15;
-const DEFAULT_GRID_HEIGHT = 13;
+/** Représentation d'un joueur dans le lobby et dans l'état de partie. */
+export interface LobbyPlayer {
+  id: string;
+  name: string;
+  ready: boolean;
+  x: number;
+  y: number;
+}
+
+/** Coordonnées de spawn garanties libres aux 4 coins de la grille 13x13. */
+interface SpawnPoint {
+  x: number;
+  y: number;
+}
+
+const GRID_SIZE = 13;
+const MIN_PLAYERS = 2;
+const MAX_PLAYERS = 4;
 const DEFAULT_BOMB_DELAY_MS = 3000;
 const DEFAULT_BOMB_RADIUS = 2;
 
+const SPAWN_POINTS: readonly SpawnPoint[] = [
+  { x: 0, y: 0 },
+  { x: GRID_SIZE - 1, y: 0 },
+  { x: 0, y: GRID_SIZE - 1 },
+  { x: GRID_SIZE - 1, y: GRID_SIZE - 1 }
+];
+
+/**
+ * Routeur central des événements réseau WebSocket.
+ * Gère le lobby, la synchronisation de la grille 13x13, les déplacements et les explosions de bombes.
+ */
 export class EventRouter {
-  private static readonly defaultGrid: Grid = new Grid(
-    DEFAULT_GRID_WIDTH,
-    DEFAULT_GRID_HEIGHT
-  );
+  private static readonly players: Map<string, Player> = new Map();
+  private static readonly lobbyPlayers: Map<string, { name: string; ready: boolean }> = new Map();
+  private static grid: Grid = new Grid(GRID_SIZE, GRID_SIZE);
+  private static lobbyId = 'default_room';
+  private static gameStatus: 'waiting' | 'playing' = 'waiting';
   private static bombSequence = 0;
 
   /**
-   * Analyse un message JSON brut et le route vers le gestionnaire métier approprié.
-   *
-   * @param rawMessage Chaîne JSON reçue d'un client WebSocket.
+   * Injecte une grille personnalisée (utile pour les tests unitaires et d'intégration).
+   * @param customGrid Instance de grille à utiliser.
+   */
+  public static setGrid(customGrid: Grid): void {
+    this.grid = customGrid;
+  }
+
+  /**
+   * Retourne la grille active côté serveur.
+   * @returns Instance courante de la grille 13x13.
+   */
+  public static getGrid(): Grid {
+    return this.grid;
+  }
+
+  /**
+   * Réinitialise complètement l'état du lobby, des joueurs, de la grille et du compteur de bombes.
+   */
+  public static reset(): void {
+    this.players.clear();
+    this.lobbyPlayers.clear();
+    this.grid = new Grid(GRID_SIZE, GRID_SIZE);
+    this.lobbyId = 'default_room';
+    this.gameStatus = 'waiting';
+    this.bombSequence = 0;
+  }
+
+  /**
+   * Parse et route un message JSON brut reçu depuis un client WebSocket.
+   * @param rawMessage Chaîne JSON envoyée par le client.
    * @param options Contexte optionnel (grille, callback de broadcast, délai des bombes).
-   * @returns Message de réponse immédiat ou null.
+   * @returns Message serveur à diffuser, ou null si aucune réponse n'est requise.
    */
   public static handleMessage(
     rawMessage: string,
@@ -55,14 +109,17 @@ export class EventRouter {
 
       switch (message.event) {
         case 'JOIN_LOBBY':
-          return EventRouter.handleJoinLobby(data);
-
+          return this.handleJoinLobby(data);
+        case 'PLAYER_READY':
+          return this.handlePlayerReady(data);
+        case 'START_GAME':
+          return this.handleStartGame();
+        case 'GET_GRID':
+          return this.handleGetGrid();
         case 'PLAYER_MOVE':
-          return EventRouter.handlePlayerMove(data);
-
+          return this.handlePlayerMove(data);
         case 'PLACE_BOMB':
-          return EventRouter.handlePlaceBomb(data, options);
-
+          return this.handlePlaceBomb(data, options);
         default:
           return {
             event: 'ERROR',
@@ -75,10 +132,7 @@ export class EventRouter {
     } catch {
       return {
         event: 'ERROR',
-        data: {
-          code: 'INVALID_JSON',
-          message: 'Le format du message JSON est invalide.'
-        }
+        data: { code: 'INVALID_JSON', message: 'Le format du message JSON est invalide.' }
       };
     }
   }
@@ -91,52 +145,203 @@ export class EventRouter {
     return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
+  /**
+   * Construit la liste sérialisable de tous les joueurs présents dans le lobby.
+   */
+  private static buildPlayersList(): LobbyPlayer[] {
+    const list: LobbyPlayer[] = [];
+    this.lobbyPlayers.forEach((meta, id) => {
+      const player = this.players.get(id);
+      list.push({
+        id,
+        name: meta.name,
+        ready: meta.ready,
+        x: player ? player.x : 0,
+        y: player ? player.y : 0
+      });
+    });
+    return list;
+  }
+
+  /**
+   * Ajoute ou met à jour un joueur dans le lobby (2 à 4 joueurs).
+   */
   private static handleJoinLobby(data: Record<string, unknown>): ServerMessage {
+    const playerId = this.readString(data.playerId, 'unknown');
+    const playerName = this.readString(data.name, 'Player');
+    const requestedLobbyId = this.readString(data.lobbyId, this.lobbyId);
+
+    if (!this.lobbyPlayers.has(playerId) && this.lobbyPlayers.size >= MAX_PLAYERS) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'LOBBY_FULL',
+          message: `Le lobby est complet (${MAX_PLAYERS} joueurs maximum).`
+        }
+      };
+    }
+
+    this.lobbyId = requestedLobbyId;
+
+    if (!this.lobbyPlayers.has(playerId)) {
+      const spawn = SPAWN_POINTS[this.lobbyPlayers.size];
+      this.players.set(playerId, new Player(spawn.x, spawn.y));
+    }
+
+    const ready = typeof data.ready === 'boolean' ? data.ready : false;
+    this.lobbyPlayers.set(playerId, { name: playerName, ready });
+
     return {
       event: 'LOBBY_UPDATED',
       data: {
-        lobbyId: EventRouter.readString(data.lobbyId, 'default_room'),
-        status: 'waiting',
-        players: [
-          {
-            id: EventRouter.readString(data.playerId, 'unknown'),
-            name: EventRouter.readString(data.name, 'Player'),
-            ready: true
-          }
-        ]
+        lobbyId: this.lobbyId,
+        status: this.gameStatus,
+        players: this.buildPlayersList()
       }
     };
   }
 
+  /**
+   * Met à jour le statut prêt (ready) d'un joueur connecté au lobby.
+   */
+  private static handlePlayerReady(data: Record<string, unknown>): ServerMessage {
+    const playerId = this.readString(data.playerId, 'unknown');
+    const existing = this.lobbyPlayers.get(playerId);
+
+    if (!existing) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'PLAYER_NOT_FOUND',
+          message: `Le joueur ${playerId} n'est pas présent dans le lobby.`
+        }
+      };
+    }
+
+    existing.ready = typeof data.ready === 'boolean' ? data.ready : !existing.ready;
+
+    return {
+      event: 'LOBBY_UPDATED',
+      data: {
+        lobbyId: this.lobbyId,
+        status: this.gameStatus,
+        players: this.buildPlayersList()
+      }
+    };
+  }
+
+  /**
+   * Démarre la partie si au moins 2 joueurs sont présents et tous prêts,
+   * puis diffuse la grille 13x13 générée par le serveur.
+   */
+  private static handleStartGame(): ServerMessage {
+    const playersList = this.buildPlayersList();
+
+    if (playersList.length < MIN_PLAYERS) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'NOT_ENOUGH_PLAYERS',
+          message: `Il faut au moins ${MIN_PLAYERS} joueurs pour lancer la partie.`
+        }
+      };
+    }
+
+    const allReady = playersList.every((player) => player.ready);
+    if (!allReady) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'PLAYERS_NOT_READY',
+          message: 'Tous les joueurs doivent être prêts avant le lancement.'
+        }
+      };
+    }
+
+    this.grid = new Grid(GRID_SIZE, GRID_SIZE);
+    this.gameStatus = 'playing';
+
+    let index = 0;
+    this.lobbyPlayers.forEach((_, id) => {
+      const spawn = SPAWN_POINTS[index];
+      this.players.set(id, new Player(spawn.x, spawn.y));
+      index += 1;
+    });
+
+    return {
+      event: 'GAME_STATE',
+      data: {
+        lobbyId: this.lobbyId,
+        status: this.gameStatus,
+        width: this.grid.width,
+        height: this.grid.height,
+        grid: this.grid.getLayout(),
+        players: this.buildPlayersList()
+      }
+    };
+  }
+
+  /**
+   * Diffuse l'état courant de la grille 13x13 serveur.
+   */
+  private static handleGetGrid(): ServerMessage {
+    return {
+      event: 'GRID_UPDATED',
+      data: {
+        width: this.grid.width,
+        height: this.grid.height,
+        grid: this.grid.getLayout()
+      }
+    };
+  }
+
+  /**
+   * Valide et applique le déplacement d'un joueur avec collisions serveur.
+   */
   private static handlePlayerMove(data: Record<string, unknown>): ServerMessage {
+    const pId = this.readString(data.playerId, 'unknown');
+    const direction = data.direction as 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+
+    if (!this.players.has(pId)) {
+      const startX = this.readNumber(data.x, 0);
+      const startY = this.readNumber(data.y, 0);
+      this.players.set(pId, new Player(startX, startY));
+    }
+
+    const player = this.players.get(pId)!;
+    player.move(direction, this.grid);
+
     return {
       event: 'POSITION_UPDATED',
       data: {
-        playerId: data.playerId,
-        x: data.x,
-        y: data.y,
-        direction: data.direction
+        playerId: pId,
+        x: player.x,
+        y: player.y,
+        direction
       }
     };
   }
 
+  /**
+   * Instancie une bombe, programme son explosion asynchrone et retourne BOMB_PLACED.
+   */
   private static handlePlaceBomb(
     data: Record<string, unknown>,
     options: HandleMessageOptions
   ): ServerMessage {
-    const x = EventRouter.readNumber(data.x, 0);
-    const y = EventRouter.readNumber(data.y, 0);
-    const playerId = EventRouter.readString(data.playerId, 'unknown');
-    const radius = EventRouter.readNumber(data.radius, DEFAULT_BOMB_RADIUS);
-    const grid = options.grid ?? EventRouter.defaultGrid;
+    const x = this.readNumber(data.x, 0);
+    const y = this.readNumber(data.y, 0);
+    const playerId = this.readString(data.playerId, 'unknown');
+    const radius = this.readNumber(data.radius, DEFAULT_BOMB_RADIUS);
+    const grid = options.grid ?? this.grid;
     const delayMs = options.bombDelayMs ?? DEFAULT_BOMB_DELAY_MS;
 
-    EventRouter.bombSequence += 1;
-    const bombId = `bomb-${EventRouter.bombSequence}`;
+    this.bombSequence += 1;
+    const bombId = `bomb-${this.bombSequence}`;
     const bomb = new Bomb(x, y, playerId, radius);
 
     bomb.startTimer(delayMs, () => {
-      const explosionMessage = EventRouter.buildExplosionMessage(bombId, bomb, grid);
+      const explosionMessage = this.buildExplosionMessage(bombId, bomb, grid);
       options.onBroadcast?.(explosionMessage);
     });
 
@@ -152,6 +357,9 @@ export class EventRouter {
     };
   }
 
+  /**
+   * Exécute l'explosion de la bombe sur la grille et construit le message BOMB_EXPLODED.
+   */
   private static buildExplosionMessage(
     bombId: string,
     bomb: Bomb,

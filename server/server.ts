@@ -2,12 +2,6 @@
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
 import { EventRouter, ServerMessage } from './src/network/EventRouter';
-import { Grid } from './src/engine/Grid';
-
-const GRID_WIDTH = 15;
-const GRID_HEIGHT = 13;
-
-export const gameGrid = new Grid(GRID_WIDTH, GRID_HEIGHT);
 
 // Serveur HTTP de base pour Jest
 export const server = http.createServer((req, res) => {
@@ -18,7 +12,7 @@ export const server = http.createServer((req, res) => {
 export const wss = new WebSocketServer({ server });
 
 /**
- * Diffuse un message serveur sérialisé en JSON à tous les clients WebSocket connectés.
+ * Diffuse un message serveur sérialisé en JSON à tous les clients WebSocket ouverts.
  *
  * @param message Message serveur à diffuser.
  */
@@ -40,11 +34,10 @@ wss.on('connection', (ws) => {
 
     // Routage du message via EventRouter
     const response = EventRouter.handleMessage(messageString, {
-      grid: gameGrid,
       onBroadcast: broadcast
     });
 
-    // Diffusion de la réponse (ou unicast en cas d'erreur)
+    // Diffusion à tous les clients (ou uniquement à l'émetteur en cas d'erreur)
     if (response) {
       if (response.event === 'ERROR') {
         ws.send(JSON.stringify(response));

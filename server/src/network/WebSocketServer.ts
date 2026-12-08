@@ -3,8 +3,7 @@ import { WebSocketServer as WSServer, WebSocket } from 'ws';
 import { EventRouter, ServerMessage } from './EventRouter';
 import { Grid } from '../engine/Grid';
 
-const DEFAULT_GRID_WIDTH = 15;
-const DEFAULT_GRID_HEIGHT = 13;
+const DEFAULT_GRID_SIZE = 13;
 const DEFAULT_BOMB_DELAY_MS = 3000;
 
 export class WebSocketServer {
@@ -15,11 +14,11 @@ export class WebSocketServer {
   /**
    * Crée une instance du serveur WebSocket avec sa grille de jeu et son délai d'explosion.
    *
-   * @param grid Grille de jeu utilisée par le serveur (défaut : 15x13).
+   * @param grid Grille de jeu utilisée par le serveur (défaut : 13x13).
    * @param bombDelayMs Délai avant explosion des bombes en ms (défaut : 3000).
    */
   constructor(
-    grid: Grid = new Grid(DEFAULT_GRID_WIDTH, DEFAULT_GRID_HEIGHT),
+    grid: Grid = new Grid(DEFAULT_GRID_SIZE, DEFAULT_GRID_SIZE),
     bombDelayMs: number = DEFAULT_BOMB_DELAY_MS
   ) {
     this.grid = grid;
