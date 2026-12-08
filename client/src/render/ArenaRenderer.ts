@@ -178,6 +178,15 @@ export class ArenaRenderer {
   }
 
   /**
+   * Applique immédiatement un état initial de partie déjà reçu avant la fin de l'init asynchrone.
+   *
+   * @param event Événement initial contenant grille et positions de départ.
+   */
+  public applyInitialState(event: GameStartedEvent): void {
+    this.handleGameStarted(event);
+  }
+
+  /**
    * Initialise PixiJS, charge les textures et branche les abonnements sur l'EventBus.
    */
   public async init(): Promise<void> {
@@ -419,12 +428,14 @@ export class ArenaRenderer {
     }
     this.players.clear();
 
-    for (const spawn of spawns) {
+    for (let i = 0; i < spawns.length; i += 1) {
+      const spawn = spawns[i];
       this.ensurePlayerEntity(
         spawn.playerId,
         spawn.x,
         spawn.y,
         spawn.direction ?? "DOWN",
+        i,
       );
     }
   }
@@ -437,6 +448,7 @@ export class ArenaRenderer {
     x: number,
     y: number,
     direction: Direction = "DOWN",
+    slotIndex?: number,
   ): PlayerVisualEntity | null {
     const id = normalizePlayerId(rawPlayerId);
     const existing = this.players.get(id);
@@ -448,7 +460,12 @@ export class ArenaRenderer {
       return null;
     }
 
-    const paletteIdx = resolvePlayerPaletteIndex(id);
+    const isCanonical =
+      id === "p1" || id === "p2" || id === "p3" || id === "p4";
+    const paletteIdx =
+      !isCanonical && slotIndex !== undefined
+        ? slotIndex
+        : resolvePlayerPaletteIndex(id);
     const sheet =
       this.atlas.playerSheets[paletteIdx % this.atlas.playerSheets.length];
     const spriteSize = TILE_SIZE * PLAYER_SCALE;

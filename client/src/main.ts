@@ -14,6 +14,7 @@ import { MessageDispatcher } from "./network/MessageDispatcher";
 import { MockNetworkManager } from "./network/MockNetworkManager";
 import { ArenaRenderer } from "./render/ArenaRenderer";
 import { ArenaAssetUrls } from "./render/SpriteAtlas";
+import { GameStartedEvent, GridCoordinate } from "./types/game";
 import { GameUiController } from "./ui/GameUiController";
 
 const ARENA_ASSET_URLS: ArenaAssetUrls = {
@@ -166,11 +167,30 @@ function connectLobbySession(
 
 const BASE_PLAYER_STEP_MS = 140;
 let localSpeedPickups = 0;
+let localPlayerPosition: GridCoordinate = { x: 0, y: 0 };
+
+interface LaunchArenaOptions {
+  readonly emitStartGame?: boolean;
+  readonly initialState?: GameStartedEvent;
+}
+
+function syncLocalPositionFromPlayers(
+  players: GameStartedEvent["players"],
+): void {
+  const localSpawn = players.find(
+    (p) => normalizePlayerId(p.playerId) === activeSession.localPlayerId,
+  );
+  if (localSpawn) {
+    localPlayerPosition = { x: localSpawn.x, y: localSpawn.y };
+  }
+}
 
 /**
  * Lance l'arène PixiJS, les contrôles clavier et démarre les bots tactiques en mode Mock.
  */
-async function launchArenaSession(): Promise<void> {
+async function launchArenaSession(
+  options: LaunchArenaOptions = {},
+): Promise<void> {
   const gameBoard = document.querySelector<HTMLElement>("#game-board");
   if (!gameBoard) {
     throw new Error("#game-board introuvable");
@@ -178,6 +198,10 @@ async function launchArenaSession(): Promise<void> {
 
   teardownArenaView();
   localSpeedPickups = 0;
+  localPlayerPosition = { x: 0, y: 0 };
+  if (options.initialState) {
+    syncLocalPositionFromPlayers(options.initialState.players);
+  }
 
   const renderer = new ArenaRenderer(
     gameBoard,
@@ -193,19 +217,32 @@ async function launchArenaSession(): Promise<void> {
     return;
   }
 
+  if (options.initialState) {
+    renderer.applyInitialState(options.initialState);
+  }
+
   activeSession.inputManager = new InputManager(
     (message) => {
+      const bombCoords =
+        message.type === "PLACE_BOMB"
+          ? { x: localPlayerPosition.x, y: localPlayerPosition.y }
+          : {};
       activeSession.networkManager?.sendMessage({
         ...message,
         event: message.type,
         data: {
           ...message.payload,
+          ...bombCoords,
           playerId: activeSession.localPlayerId,
         },
       });
     },
     { stepIntervalMs: BASE_PLAYER_STEP_MS, continuousHold: true },
   );
+
+  if (options.emitStartGame === false) {
+    return;
+  }
 
   if (activeSession.networkManager instanceof MockNetworkManager) {
     activeSession.networkManager.sendMessage({
@@ -227,6 +264,20 @@ const initialUrlMock =
   new URLSearchParams(window.location.search).get("mock") === "true";
 
 let lastJoinedPlayerName = "Joueur 1";
+
+eventBus.on("game:started", (event) => {
+  localSpeedPickups = 0;
+  activeSession.inputManager?.setStepInterval(BASE_PLAYER_STEP_MS);
+  activeSession.inputManager?.setEnabled(true);
+  activeSession.renderer?.setLocalMoveDuration(BASE_PLAYER_STEP_MS);
+  syncLocalPositionFromPlayers(event.players);
+});
+
+eventBus.on("player:moved", (event) => {
+  if (normalizePlayerId(event.playerId) === activeSession.localPlayerId) {
+    localPlayerPosition = { x: event.x, y: event.y };
+  }
+});
 
 eventBus.on("game:over", () => {
   activeSession.inputManager?.setEnabled(false);
@@ -281,13 +332,17 @@ export const uiController = new GameUiController(
       }
       await launchArenaSession();
     },
+    onRemoteGameStarted: async (event: GameStartedEvent) => {
+      await launchArenaSession({ emitStartGame: false, initialState: event });
+    },
     onReplay: async () => {
-      const useMock = uiController.getIsMockMode();
-      connectLobbySession(
-        lastJoinedPlayerName,
-        useMock,
-        uiController.getBotCount(),
-      );
+      if (uiController.getIsMockMode()) {
+        connectLobbySession(
+          lastJoinedPlayerName,
+          true,
+          uiController.getBotCount(),
+        );
+      }
       await launchArenaSession();
     },
     onReturnToLobby: () => {

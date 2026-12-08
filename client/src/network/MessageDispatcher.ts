@@ -10,6 +10,7 @@ import {
   parseLobbyUpdated,
   parsePlayerEliminated,
   parsePositionUpdated,
+  parseServerError,
 } from "../types/game";
 
 /**
@@ -27,10 +28,11 @@ const DISPATCH_RULES: readonly DispatchRule<keyof GameEvents>[] = [
   { event: "bomb:exploded", parse: parseBombExploded },
   { event: "bonus:spawned", parse: parseBonusSpawned },
   { event: "bonus:collected", parse: parseBonusCollected },
+  { event: "game:started", parse: parseGameStarted },
   { event: "grid:updated", parse: parseGridUpdated },
   { event: "lobby:updated", parse: parseLobbyUpdated },
-  { event: "game:started", parse: parseGameStarted },
   { event: "game:over", parse: parseGameOver },
+  { event: "server:error", parse: parseServerError },
 ] as readonly DispatchRule<keyof GameEvents>[];
 
 /**
