@@ -297,4 +297,27 @@ describe("ArenaRenderer", () => {
 
     globalThis.ResizeObserver = prevObserver;
   });
+
+  it("applique un état initial GAME_STATE tardif avec des identifiants réseau quelconques", async () => {
+    const addChildSpy = jest.spyOn(Container.prototype, "addChild");
+    const onlineRenderer = new ArenaRenderer(host, bus, "player-alpha");
+    await onlineRenderer.init();
+
+    const beforeApply = addChildSpy.mock.calls.length;
+    onlineRenderer.applyInitialState({
+      lobbyId: "default_room",
+      players: [
+        { playerId: "player-alpha", x: 0, y: 0 },
+        { playerId: "player-beta", x: 12, y: 0 },
+      ],
+      grid: [
+        [0, 1],
+        [2, 0],
+      ],
+    });
+
+    expect(addChildSpy.mock.calls.length).toBeGreaterThan(beforeApply);
+    addChildSpy.mockRestore();
+    onlineRenderer.destroy();
+  });
 });
