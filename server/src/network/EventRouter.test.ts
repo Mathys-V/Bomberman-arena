@@ -444,4 +444,165 @@ describe('EventRouter (WebSocket Logic)', () => {
       expect((nextBomb?.data as { radius: number }).radius).toBe(3);
     });
   });
+
+  describe('Dégâts aux joueurs & Fin de partie (GAME_OVER)', () => {
+    beforeEach(() => {
+      jest.useFakeTimers();
+    });
+
+    afterEach(() => {
+      jest.clearAllTimers();
+      jest.useRealTimers();
+    });
+
+    it('doit éliminer les joueurs touchés, bloquer leurs actions et diffuser GAME_OVER au dernier survivant', () => {
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p1', name: 'Alice', ready: true } })
+      );
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p2', name: 'Bob', ready: true } })
+      );
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p3', name: 'Charlie', ready: true } })
+      );
+      EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+      expect(EventRouter.getGameStatus()).toBe('playing');
+
+      const onBroadcast = jest.fn<void, [ServerMessage]>();
+      const noBonus = new BonusManager(0);
+
+      // Bombe sur le spawn de p2 (12, 0) : p2 est éliminé mais p1 et p3 restent en vie
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p1', x: 12, y: 0, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 1000 }
+      );
+      jest.advanceTimersByTime(1000);
+
+      expect(onBroadcast).toHaveBeenCalledTimes(2);
+      expect(onBroadcast.mock.calls[0][0].event).toBe('BOMB_EXPLODED');
+      expect(onBroadcast.mock.calls[1][0]).toEqual({
+        event: 'PLAYER_ELIMINATED',
+        data: { playerId: 'p2', x: 12, y: 0, byPlayerId: 'p1' }
+      });
+      expect(EventRouter.getGameStatus()).toBe('playing');
+
+      // Le joueur éliminé p2 ne peut plus bouger ni poser de bombe
+      const moveEliminated = EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLAYER_MOVE', data: { playerId: 'p2', direction: 'LEFT' } })
+      );
+      expect(moveEliminated?.event).toBe('ERROR');
+      expect((moveEliminated?.data as { code: string }).code).toBe('PLAYER_ELIMINATED');
+
+      const bombEliminated = EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p2', x: 12, y: 0 } })
+      );
+      expect(bombEliminated?.event).toBe('ERROR');
+      expect((bombEliminated?.data as { code: string }).code).toBe('PLAYER_ELIMINATED');
+
+      // Bombe sur le spawn de p3 (0, 12) : il ne reste que p1 -> GAME_OVER
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p1', x: 0, y: 12, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 1000 }
+      );
+      jest.advanceTimersByTime(1000);
+
+      expect(onBroadcast).toHaveBeenCalledTimes(5);
+      expect(onBroadcast.mock.calls[3][0]).toEqual({
+        event: 'PLAYER_ELIMINATED',
+        data: { playerId: 'p3', x: 0, y: 12, byPlayerId: 'p1' }
+      });
+      expect(onBroadcast.mock.calls[4][0]).toEqual({
+        event: 'GAME_OVER',
+        data: { winnerId: 'p1', reason: 'LAST_SURVIVOR' }
+      });
+      expect(EventRouter.getGameStatus()).toBe('finished');
+
+      // Une fois la partie terminée, les actions sont rejetées avec GAME_FINISHED
+      const moveAfterGameOver = EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLAYER_MOVE', data: { playerId: 'p1', direction: 'RIGHT' } })
+      );
+      expect(moveAfterGameOver?.event).toBe('ERROR');
+      expect((moveAfterGameOver?.data as { code: string }).code).toBe('GAME_FINISHED');
+    });
+
+    it('doit diffuser GAME_OVER avec winnerId null (DRAW) si tous les survivants meurent ensemble et ne pas dupliquer GAME_OVER', () => {
+      const grid = new Grid(5, 5);
+      const layout = grid.getLayout();
+      layout[0][0] = 0;
+      layout[0][1] = 0;
+      layout[0][2] = 0;
+      EventRouter.setGrid(grid);
+
+      // Place p1 en (0, 0) et p2 en (1, 0)
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLAYER_MOVE', data: { playerId: 'p1', direction: 'LEFT', x: 0, y: 0 } })
+      );
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLAYER_MOVE', data: { playerId: 'p2', direction: 'RIGHT', x: 0, y: 0 } })
+      );
+
+      const onBroadcast = jest.fn<void, [ServerMessage]>();
+      const noBonus = new BonusManager(0);
+
+      // Deux bombes posées : la 1re élimine p1 et p2 en même temps, la 2e explose après GAME_OVER
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p1', x: 0, y: 0, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 1000 }
+      );
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p2', x: 2, y: 0, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 2000 }
+      );
+
+      jest.advanceTimersByTime(1000);
+
+      const gameOverMessages = onBroadcast.mock.calls
+        .map((call) => call[0])
+        .filter((msg) => msg.event === 'GAME_OVER');
+      expect(gameOverMessages).toHaveLength(1);
+      expect(gameOverMessages[0]).toEqual({
+        event: 'GAME_OVER',
+        data: { winnerId: null, reason: 'DRAW' }
+      });
+
+      // La 2e bombe explose mais ne déclenche pas de second GAME_OVER
+      jest.advanceTimersByTime(1000);
+      const totalGameOverAfter = onBroadcast.mock.calls
+        .map((call) => call[0])
+        .filter((msg) => msg.event === 'GAME_OVER');
+      expect(totalGameOverAfter).toHaveLength(1);
+    });
+
+    it('ne doit pas dupliquer GAME_OVER si un autre joueur est éliminé après la fin de partie', () => {
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p1', name: 'Alice', ready: true } })
+      );
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p2', name: 'Bob', ready: true } })
+      );
+      EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+
+      const onBroadcast = jest.fn<void, [ServerMessage]>();
+      const noBonus = new BonusManager(0);
+
+      // Bombe 1 élimine p2 à t=1000ms -> GAME_OVER (winner: p1)
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p1', x: 12, y: 0, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 1000 }
+      );
+      // Bombe 2 élimine p1 à t=2000ms (après GAME_OVER) -> ne doit pas ré-émettre GAME_OVER
+      EventRouter.handleMessage(
+        JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'p2', x: 0, y: 0, radius: 1 } }),
+        { onBroadcast, bonusManager: noBonus, bombDelayMs: 2000 }
+      );
+
+      jest.advanceTimersByTime(2000);
+
+      const gameOverEvents = onBroadcast.mock.calls
+        .map((call) => call[0])
+        .filter((msg) => msg.event === 'GAME_OVER');
+      expect(gameOverEvents).toHaveLength(1);
+      expect(gameOverEvents[0].data).toEqual({ winnerId: 'p1', reason: 'LAST_SURVIVOR' });
+    });
+  });
 });

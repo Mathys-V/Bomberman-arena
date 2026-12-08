@@ -88,4 +88,19 @@ describe('Player', () => {
     }
     expect(player.bombRadius).toBe(1);
   });
+
+  it('ne devrait plus bouger ni appliquer de bonus après eliminate()', () => {
+    const player = new Player(0, 1);
+    expect(player.isAlive).toBe(true);
+
+    player.eliminate();
+    expect(player.isAlive).toBe(false);
+
+    player.move('RIGHT', mockGrid);
+    expect(player.x).toBe(0);
+    expect(player.y).toBe(1);
+
+    player.applyBonus('FIRE_UP');
+    expect(player.bombRadius).toBe(2);
+  });
 });
