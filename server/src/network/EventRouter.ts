@@ -1,6 +1,7 @@
 // server/src/network/EventRouter.ts
 import { Player } from '../engine/Player';
 import { Grid } from '../engine/Grid';
+import { Bomb, ExplosionTileResult } from '../entities/Bomb';
 
 /** Message JSON envoyé par un client WebSocket. */
 export interface ClientMessage {
@@ -12,6 +13,16 @@ export interface ClientMessage {
 export interface ServerMessage {
   event: string;
   data: Record<string, unknown>;
+}
+
+/** Callback invoqué lorsqu'un événement asynchrone doit être diffusé à tous les clients. */
+export type BroadcastCallback = (message: ServerMessage) => void;
+
+/** Options de routage permettant d'injecter la grille, le diffuseur réseau et le délai d'explosion. */
+export interface HandleMessageOptions {
+  grid?: Grid;
+  onBroadcast?: BroadcastCallback;
+  bombDelayMs?: number;
 }
 
 /** Représentation d'un joueur dans le lobby et dans l'état de partie. */
@@ -32,6 +43,8 @@ interface SpawnPoint {
 const GRID_SIZE = 13;
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 4;
+const DEFAULT_BOMB_DELAY_MS = 3000;
+const DEFAULT_BOMB_RADIUS = 2;
 
 const SPAWN_POINTS: readonly SpawnPoint[] = [
   { x: 0, y: 0 },
@@ -42,7 +55,7 @@ const SPAWN_POINTS: readonly SpawnPoint[] = [
 
 /**
  * Routeur central des événements réseau WebSocket.
- * Gère le lobby, la synchronisation de la grille 13x13 et la validation serveur des actions.
+ * Gère le lobby, la synchronisation de la grille 13x13, les déplacements et les explosions de bombes.
  */
 export class EventRouter {
   private static readonly players: Map<string, Player> = new Map();
@@ -50,6 +63,7 @@ export class EventRouter {
   private static grid: Grid = new Grid(GRID_SIZE, GRID_SIZE);
   private static lobbyId = 'default_room';
   private static gameStatus: 'waiting' | 'playing' = 'waiting';
+  private static bombSequence = 0;
 
   /**
    * Injecte une grille personnalisée (utile pour les tests unitaires et d'intégration).
@@ -68,7 +82,7 @@ export class EventRouter {
   }
 
   /**
-   * Réinitialise complètement l'état du lobby, des joueurs et de la grille.
+   * Réinitialise complètement l'état du lobby, des joueurs, de la grille et du compteur de bombes.
    */
   public static reset(): void {
     this.players.clear();
@@ -76,14 +90,19 @@ export class EventRouter {
     this.grid = new Grid(GRID_SIZE, GRID_SIZE);
     this.lobbyId = 'default_room';
     this.gameStatus = 'waiting';
+    this.bombSequence = 0;
   }
 
   /**
    * Parse et route un message JSON brut reçu depuis un client WebSocket.
    * @param rawMessage Chaîne JSON envoyée par le client.
+   * @param options Contexte optionnel (grille, callback de broadcast, délai des bombes).
    * @returns Message serveur à diffuser, ou null si aucune réponse n'est requise.
    */
-  public static handleMessage(rawMessage: string): ServerMessage | null {
+  public static handleMessage(
+    rawMessage: string,
+    options: HandleMessageOptions = {}
+  ): ServerMessage | null {
     try {
       const message: ClientMessage = JSON.parse(rawMessage);
       const data = message.data || {};
@@ -100,7 +119,7 @@ export class EventRouter {
         case 'PLAYER_MOVE':
           return this.handlePlayerMove(data);
         case 'PLACE_BOMB':
-          return this.handlePlaceBomb(data);
+          return this.handlePlaceBomb(data, options);
         default:
           return {
             event: 'ERROR',
@@ -116,6 +135,14 @@ export class EventRouter {
         data: { code: 'INVALID_JSON', message: 'Le format du message JSON est invalide.' }
       };
     }
+  }
+
+  private static readString(value: unknown, fallback: string): string {
+    return typeof value === 'string' && value.length > 0 ? value : fallback;
+  }
+
+  private static readNumber(value: unknown, fallback: number): number {
+    return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
   }
 
   /**
@@ -140,9 +167,9 @@ export class EventRouter {
    * Ajoute ou met à jour un joueur dans le lobby (2 à 4 joueurs).
    */
   private static handleJoinLobby(data: Record<string, unknown>): ServerMessage {
-    const playerId = (data.playerId as string) || 'unknown';
-    const playerName = (data.name as string) || 'Player';
-    const requestedLobbyId = (data.lobbyId as string) || this.lobbyId;
+    const playerId = this.readString(data.playerId, 'unknown');
+    const playerName = this.readString(data.name, 'Player');
+    const requestedLobbyId = this.readString(data.lobbyId, this.lobbyId);
 
     if (!this.lobbyPlayers.has(playerId) && this.lobbyPlayers.size >= MAX_PLAYERS) {
       return {
@@ -178,7 +205,7 @@ export class EventRouter {
    * Met à jour le statut prêt (ready) d'un joueur connecté au lobby.
    */
   private static handlePlayerReady(data: Record<string, unknown>): ServerMessage {
-    const playerId = (data.playerId as string) || 'unknown';
+    const playerId = this.readString(data.playerId, 'unknown');
     const existing = this.lobbyPlayers.get(playerId);
 
     if (!existing) {
@@ -272,12 +299,12 @@ export class EventRouter {
    * Valide et applique le déplacement d'un joueur avec collisions serveur.
    */
   private static handlePlayerMove(data: Record<string, unknown>): ServerMessage {
-    const pId = (data.playerId as string) || 'unknown';
+    const pId = this.readString(data.playerId, 'unknown');
     const direction = data.direction as 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
 
     if (!this.players.has(pId)) {
-      const startX = typeof data.x === 'number' ? data.x : 0;
-      const startY = typeof data.y === 'number' ? data.y : 0;
+      const startX = this.readNumber(data.x, 0);
+      const startY = this.readNumber(data.y, 0);
       this.players.set(pId, new Player(startX, startY));
     }
 
@@ -296,15 +323,62 @@ export class EventRouter {
   }
 
   /**
-   * Route la pose d'une bombe par un joueur.
+   * Instancie une bombe, programme son explosion asynchrone et retourne BOMB_PLACED.
    */
-  private static handlePlaceBomb(data: Record<string, unknown>): ServerMessage {
+  private static handlePlaceBomb(
+    data: Record<string, unknown>,
+    options: HandleMessageOptions
+  ): ServerMessage {
+    const x = this.readNumber(data.x, 0);
+    const y = this.readNumber(data.y, 0);
+    const playerId = this.readString(data.playerId, 'unknown');
+    const radius = this.readNumber(data.radius, DEFAULT_BOMB_RADIUS);
+    const grid = options.grid ?? this.grid;
+    const delayMs = options.bombDelayMs ?? DEFAULT_BOMB_DELAY_MS;
+
+    this.bombSequence += 1;
+    const bombId = `bomb-${this.bombSequence}`;
+    const bomb = new Bomb(x, y, playerId, radius);
+
+    bomb.startTimer(delayMs, () => {
+      const explosionMessage = this.buildExplosionMessage(bombId, bomb, grid);
+      options.onBroadcast?.(explosionMessage);
+    });
+
     return {
       event: 'BOMB_PLACED',
       data: {
-        playerId: data.playerId,
-        x: data.x,
-        y: data.y
+        bombId,
+        playerId,
+        x,
+        y,
+        radius
+      }
+    };
+  }
+
+  /**
+   * Exécute l'explosion de la bombe sur la grille et construit le message BOMB_EXPLODED.
+   */
+  private static buildExplosionMessage(
+    bombId: string,
+    bomb: Bomb,
+    grid: Grid
+  ): ServerMessage {
+    const results: ExplosionTileResult[] = bomb.explode(grid);
+    const affectedTiles = results.map(({ x, y }) => ({ x, y }));
+    const destroyedCrates = results
+      .filter((tile) => tile.destroyedCrate)
+      .map(({ x, y }) => ({ x, y }));
+
+    return {
+      event: 'BOMB_EXPLODED',
+      data: {
+        bombId,
+        x: bomb.x,
+        y: bomb.y,
+        affectedTiles,
+        destroyedCrates
       }
     };
   }

@@ -1,7 +1,7 @@
 // server/server.ts
 import http from 'http';
 import { WebSocketServer, WebSocket } from 'ws';
-import { EventRouter } from './src/network/EventRouter';
+import { EventRouter, ServerMessage } from './src/network/EventRouter';
 
 // Serveur HTTP de base pour Jest
 export const server = http.createServer((req, res) => {
@@ -11,6 +11,20 @@ export const server = http.createServer((req, res) => {
 
 export const wss = new WebSocketServer({ server });
 
+/**
+ * Diffuse un message serveur sérialisé en JSON à tous les clients WebSocket ouverts.
+ *
+ * @param message Message serveur à diffuser.
+ */
+export function broadcast(message: ServerMessage): void {
+  const serialized = JSON.stringify(message);
+  wss.clients.forEach((client) => {
+    if (client.readyState === WebSocket.OPEN) {
+      client.send(serialized);
+    }
+  });
+}
+
 wss.on('connection', (ws) => {
   console.log('[WebSocket] Nouveau client connecté');
 
@@ -19,16 +33,17 @@ wss.on('connection', (ws) => {
     console.log(`[WebSocket] Message reçu : ${messageString}`);
 
     // Routage du message via EventRouter
-    const response = EventRouter.handleMessage(messageString);
+    const response = EventRouter.handleMessage(messageString, {
+      onBroadcast: broadcast
+    });
 
-    // Envoi de la réponse à TOUS les clients (Broadcast global)
+    // Diffusion à tous les clients (ou uniquement à l'émetteur en cas d'erreur)
     if (response) {
-      const responseString = JSON.stringify(response);
-      wss.clients.forEach((client) => {
-        if (client.readyState === WebSocket.OPEN) {
-          client.send(responseString);
-        }
-      });
+      if (response.event === 'ERROR') {
+        ws.send(JSON.stringify(response));
+      } else {
+        broadcast(response);
+      }
     }
   });
 
