@@ -1,5 +1,7 @@
 import { WebSocketServer } from './WebSocketServer';
 import { Grid } from '../engine/Grid';
+import { EventRouter } from './EventRouter';
+import { BonusManager } from '../entities/Bonus';
 import WebSocket from 'ws';
 
 describe('WebSocketServer Wrapper', () => {
@@ -7,6 +9,7 @@ describe('WebSocketServer Wrapper', () => {
   let wsServer: WebSocketServer;
 
   beforeEach(() => {
+    EventRouter.reset();
     wsServer = new WebSocketServer();
   });
 
@@ -47,8 +50,12 @@ describe('WebSocketServer Wrapper', () => {
     const layout = grid.getLayout();
     layout[2][2] = 0;
     layout[2][3] = 2;
+    layout[2][1] = 0;
+    layout[1][2] = 1;
+    layout[3][2] = 1;
 
     const bombPort = 8093;
+    EventRouter.setBonusManager(new BonusManager(1, () => 0));
     wsServer = new WebSocketServer(grid, 50);
     wsServer.start(bombPort);
 
@@ -62,12 +69,12 @@ describe('WebSocketServer Wrapper', () => {
     const finishIfReady = () => {
       if (
         !finished &&
-        eventsA.includes('BOMB_EXPLODED') &&
-        eventsB.includes('BOMB_EXPLODED')
+        eventsA.includes('BONUS_SPAWNED') &&
+        eventsB.includes('BONUS_SPAWNED')
       ) {
         finished = true;
-        expect(eventsA).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED']);
-        expect(eventsB).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED']);
+        expect(eventsA).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED', 'BONUS_SPAWNED']);
+        expect(eventsB).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED', 'BONUS_SPAWNED']);
         expect(grid.getLayout()[2][3]).toBe(0);
 
         let closedCount = 0;

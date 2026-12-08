@@ -119,6 +119,9 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     const layout = EventRouter.getGrid().getLayout();
     layout[2][2] = 0;
     layout[2][3] = 2;
+    layout[2][1] = 0;
+    layout[1][2] = 1;
+    layout[3][2] = 1;
 
     wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
     wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
@@ -126,9 +129,16 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     let receivedPlaced = false;
     let receivedExplodedClient1 = false;
     let receivedExplodedClient2 = false;
+    let finished = false;
 
     const checkDone = () => {
-      if (receivedPlaced && receivedExplodedClient1 && receivedExplodedClient2) {
+      if (
+        !finished &&
+        receivedPlaced &&
+        receivedExplodedClient1 &&
+        receivedExplodedClient2
+      ) {
+        finished = true;
         expect(EventRouter.getGrid().getLayout()[2][3]).toBe(0);
         done();
       }
@@ -187,6 +197,49 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
       expect(response.event).toBe("ERROR");
       expect(response.data.code).toBe("INVALID_JSON");
       done();
+    });
+  });
+
+  it("devrait diffuser BONUS_COLLECTED à tous les clients lorsqu'un joueur ramasse un bonus", (done) => {
+    const layout = EventRouter.getGrid().getLayout();
+    layout[0][0] = 0;
+    layout[0][1] = 0;
+    EventRouter.getBonusManager().spawnBonus(1, 0, "SPEED_UP");
+
+    wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    let openCount = 0;
+
+    const onOpen = () => {
+      openCount += 1;
+      if (openCount === 2) {
+        wsClient?.send(
+          JSON.stringify({
+            event: "PLAYER_MOVE",
+            data: { direction: "RIGHT", playerId: "p_bonus", x: 0, y: 0 },
+          })
+        );
+      }
+    };
+
+    wsClient.on("open", onOpen);
+    wsClient2.on("open", onOpen);
+
+    wsClient2.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data?: { bonusId?: string; playerId?: string; type?: string; x?: number; y?: number };
+      };
+      if (response.event === "BONUS_COLLECTED") {
+        expect(response.data).toEqual({
+          bonusId: "bonus-1",
+          playerId: "p_bonus",
+          type: "SPEED_UP",
+          x: 1,
+          y: 0,
+        });
+        done();
+      }
     });
   });
 });

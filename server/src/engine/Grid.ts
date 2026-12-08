@@ -1,11 +1,19 @@
-import * as crypto from 'crypto';
+import * as crypto from 'node:crypto';
+
+export const DEFAULT_GRID_SIZE = 13;
 
 export class Grid {
   readonly width: number;
   readonly height: number;
-  private layout: number[][];
+  private readonly layout: number[][];
 
-  constructor(width: number, height: number) {
+  /**
+   * Génère une grille de jeu Bomberman (par défaut 13x13).
+   *
+   * @param width Largeur de la grille en nombre de cases (défaut : 13).
+   * @param height Hauteur de la grille en nombre de cases (défaut : 13).
+   */
+  constructor(width: number = DEFAULT_GRID_SIZE, height: number = DEFAULT_GRID_SIZE) {
     this.width = width;
     this.height = height;
     
