@@ -147,6 +147,71 @@ describe('WebSocketServer Wrapper', () => {
     });
   });
 
+  it('devrait diffuser PLAYER_ELIMINATED puis GAME_OVER à tous les clients lors d une élimination décisive', (done) => {
+    const grid = new Grid(13, 13);
+    EventRouter.setGrid(grid);
+    EventRouter.setBonusManager(new BonusManager(0));
+
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p1', name: 'Alice', ready: true } })
+    );
+    EventRouter.handleMessage(
+      JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'p2', name: 'Bob', ready: true } })
+    );
+    EventRouter.handleMessage(JSON.stringify({ event: 'START_GAME', data: {} }));
+
+    const gameOverPort = 8095;
+    wsServer = new WebSocketServer(EventRouter.getGrid(), 50);
+    wsServer.start(gameOverPort);
+
+    const clientA = new WebSocket(`ws://localhost:${gameOverPort}`);
+    const clientB = new WebSocket(`ws://localhost:${gameOverPort}`);
+    let openCount = 0;
+    let eliminatedSeenB = false;
+    let finished = false;
+
+    const onOpen = () => {
+      openCount += 1;
+      if (openCount === 2) {
+        clientA.send(JSON.stringify({
+          event: 'PLACE_BOMB',
+          data: { playerId: 'p1', x: 12, y: 0, radius: 1 }
+        }));
+      }
+    };
+
+    clientA.on('open', onOpen);
+    clientB.on('open', onOpen);
+
+    clientB.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString()) as {
+        event: string;
+        data: { playerId?: string; winnerId?: string | null; reason?: string };
+      };
+      if (msg.event === 'PLAYER_ELIMINATED') {
+        expect(msg.data.playerId).toBe('p2');
+        eliminatedSeenB = true;
+      }
+      if (!finished && msg.event === 'GAME_OVER') {
+        finished = true;
+        expect(eliminatedSeenB).toBe(true);
+        expect(msg.data).toEqual({ winnerId: 'p1', reason: 'LAST_SURVIVOR' });
+
+        let closedCount = 0;
+        const onClosed = () => {
+          closedCount += 1;
+          if (closedCount === 2) {
+            setTimeout(done, 50);
+          }
+        };
+        clientA.once('close', onClosed);
+        clientB.once('close', onClosed);
+        clientA.close();
+        clientB.close();
+      }
+    });
+  });
+
   it('ne devrait rien faire si stop() ou broadcast() est appelé sans démarrage préalable', () => {
     expect(() => wsServer.broadcast({ event: 'TEST', data: {} })).not.toThrow();
     expect(() => wsServer.stop()).not.toThrow();

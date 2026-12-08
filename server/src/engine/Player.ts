@@ -14,6 +14,7 @@ const MAX_SPEED = 3;
  * Entité représentant un joueur sur la grille serveur et ses statistiques actives.
  */
 export class Player {
+  public isAlive = true;
   public bombRadius: number = DEFAULT_PLAYER_BOMB_RADIUS;
   public maxBombs: number = DEFAULT_PLAYER_MAX_BOMBS;
   public speed: number = DEFAULT_PLAYER_SPEED;
@@ -21,12 +22,23 @@ export class Player {
   constructor(public x: number, public y: number) {}
 
   /**
-   * Déplace le joueur d'une case dans la direction demandée si elle est libre.
+   * Élimine le joueur suite à une explosion.
+   */
+  public eliminate(): void {
+    this.isAlive = false;
+  }
+
+  /**
+   * Déplace le joueur d'une case dans la direction demandée si elle est libre et le joueur vivant.
    *
    * @param direction Direction de déplacement.
    * @param grid Grille de jeu pour valider les collisions.
    */
   public move(direction: 'UP' | 'DOWN' | 'LEFT' | 'RIGHT', grid: Grid): void {
+    if (!this.isAlive) {
+      return;
+    }
+
     let nextX = this.x;
     let nextY = this.y;
 
@@ -50,6 +62,10 @@ export class Player {
    * @param type Type du bonus ramassé.
    */
   public applyBonus(type: BonusType): void {
+    if (!this.isAlive) {
+      return;
+    }
+
     switch (type) {
       case 'FIRE_UP':
         this.bombRadius = Math.min(this.bombRadius + 1, MAX_BOMB_RADIUS);

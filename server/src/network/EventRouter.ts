@@ -65,7 +65,7 @@ export class EventRouter {
   private static grid: Grid = new Grid(GRID_SIZE, GRID_SIZE);
   private static bonusManager: BonusManager = new BonusManager();
   private static lobbyId = 'default_room';
-  private static gameStatus: 'waiting' | 'playing' = 'waiting';
+  private static gameStatus: 'waiting' | 'playing' | 'finished' = 'waiting';
   private static bombSequence = 0;
 
   /**
@@ -97,6 +97,13 @@ export class EventRouter {
    */
   public static getBonusManager(): BonusManager {
     return this.bonusManager;
+  }
+
+  /**
+   * Retourne le statut courant de la partie (`waiting`, `playing` ou `finished`).
+   */
+  public static getGameStatus(): 'waiting' | 'playing' | 'finished' {
+    return this.gameStatus;
   }
 
   /**
@@ -316,6 +323,34 @@ export class EventRouter {
   }
 
   /**
+   * Vérifie que la partie n'est pas terminée et que le joueur est toujours en vie.
+   */
+  private static validatePlayerCanAct(playerId: string): ServerMessage | null {
+    if (this.gameStatus === 'finished') {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'GAME_FINISHED',
+          message: 'La partie est terminée.'
+        }
+      };
+    }
+
+    const player = this.players.get(playerId);
+    if (player && !player.isAlive) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'PLAYER_ELIMINATED',
+          message: `Le joueur ${playerId} est éliminé.`
+        }
+      };
+    }
+
+    return null;
+  }
+
+  /**
    * Valide et applique le déplacement d'un joueur avec collisions serveur et ramassage de bonus.
    */
   private static handlePlayerMove(
@@ -323,6 +358,11 @@ export class EventRouter {
     options: HandleMessageOptions
   ): ServerMessage {
     const pId = this.readString(data.playerId, 'unknown');
+    const blocked = this.validatePlayerCanAct(pId);
+    if (blocked) {
+      return blocked;
+    }
+
     const direction = data.direction as 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
     const grid = options.grid ?? this.grid;
 
@@ -381,9 +421,14 @@ export class EventRouter {
     data: Record<string, unknown>,
     options: HandleMessageOptions
   ): ServerMessage {
+    const playerId = this.readString(data.playerId, 'unknown');
+    const blocked = this.validatePlayerCanAct(playerId);
+    if (blocked) {
+      return blocked;
+    }
+
     const x = this.readNumber(data.x, 0);
     const y = this.readNumber(data.y, 0);
-    const playerId = this.readString(data.playerId, 'unknown');
     const player = this.players.get(playerId);
     const defaultRadius = player ? player.bombRadius : DEFAULT_BOMB_RADIUS;
     const radius = this.readNumber(data.radius, defaultRadius);
@@ -437,6 +482,78 @@ export class EventRouter {
     });
 
     this.spawnBonusesForCrates(destroyedCrates, options);
+    this.processExplosionDamage(affectedTiles, bomb.ownerId, options);
+  }
+
+  /**
+   * Détecte les joueurs présents sur les cases soufflées, les élimine et vérifie la fin de partie.
+   */
+  private static processExplosionDamage(
+    affectedTiles: ReadonlyArray<{ x: number; y: number }>,
+    ownerId: string,
+    options: HandleMessageOptions
+  ): void {
+    const affectedCoords = new Set(affectedTiles.map((tile) => `${tile.x},${tile.y}`));
+    let hasEliminations = false;
+
+    this.players.forEach((player, playerId) => {
+      if (player.isAlive && affectedCoords.has(`${player.x},${player.y}`)) {
+        player.eliminate();
+        hasEliminations = true;
+        options.onBroadcast?.({
+          event: 'PLAYER_ELIMINATED',
+          data: {
+            playerId,
+            x: player.x,
+            y: player.y,
+            byPlayerId: ownerId
+          }
+        });
+      }
+    });
+
+    if (hasEliminations) {
+      this.checkGameOver(options);
+    }
+  }
+
+  /**
+   * Retourne les identifiants des joueurs encore en vie dans la partie.
+   */
+  private static getAlivePlayerIds(): string[] {
+    const aliveIds: string[] = [];
+    this.players.forEach((player, id) => {
+      if (player.isAlive) {
+        aliveIds.push(id);
+      }
+    });
+    return aliveIds;
+  }
+
+  /**
+   * Vérifie les conditions de fin de partie (1 seul survivant ou match nul) et diffuse GAME_OVER.
+   */
+  private static checkGameOver(options: HandleMessageOptions): void {
+    if (this.gameStatus === 'finished') {
+      return;
+    }
+
+    const aliveIds = this.getAlivePlayerIds();
+    if (aliveIds.length > 1) {
+      return;
+    }
+
+    this.gameStatus = 'finished';
+    const winnerId = aliveIds.length === 1 ? aliveIds[0] : null;
+    const reason = winnerId ? 'LAST_SURVIVOR' : 'DRAW';
+
+    options.onBroadcast?.({
+      event: 'GAME_OVER',
+      data: {
+        winnerId,
+        reason
+      }
+    });
   }
 
   /**
