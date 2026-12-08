@@ -129,6 +129,46 @@ function hasClearBlastLine(
   return true;
 }
 
+interface BfsNode {
+  readonly x: number;
+  readonly y: number;
+  readonly firstDir: Direction | null;
+  readonly depth: number;
+}
+
+/**
+ * Explore les 4 voisins directs d'un nœud BFS, retourne la direction initiale
+ * si un objectif est atteint ou empile les cases suivantes.
+ */
+function expandBfsNeighbors(
+  current: BfsNode,
+  visited: Set<string>,
+  queue: BfsNode[],
+  canStep: (x: number, y: number) => boolean,
+  isGoal: (x: number, y: number) => boolean,
+): Direction | null {
+  for (const { dir, dx, dy } of CARDINAL_DIRECTIONS) {
+    const nx = current.x + dx;
+    const ny = current.y + dy;
+    const nKey = keyOf(nx, ny);
+    if (visited.has(nKey) || !canStep(nx, ny)) {
+      continue;
+    }
+    const firstDir = current.firstDir ?? dir;
+    if (isGoal(nx, ny)) {
+      return firstDir;
+    }
+    visited.add(nKey);
+    queue.push({
+      x: nx,
+      y: ny,
+      firstDir,
+      depth: current.depth + 1,
+    });
+  }
+  return null;
+}
+
 /**
  * Recherche par parcours en largeur (BFS) le premier pas vers la case valide
  * la plus proche satisfaisant le prédicat `isGoal`.
@@ -140,28 +180,10 @@ function findFirstStepBfs(
   canStep: (x: number, y: number) => boolean,
   isGoal: (x: number, y: number) => boolean,
 ): Direction | null {
-  interface BfsNode {
-    readonly x: number;
-    readonly y: number;
-    readonly firstDir: Direction;
-    readonly depth: number;
-  }
-
   const visited = new Set<string>([keyOf(startX, startY)]);
-  const queue: BfsNode[] = [];
-
-  for (const { dir, dx, dy } of CARDINAL_DIRECTIONS) {
-    const nx = startX + dx;
-    const ny = startY + dy;
-    const nKey = keyOf(nx, ny);
-    if (!visited.has(nKey) && canStep(nx, ny)) {
-      if (isGoal(nx, ny)) {
-        return dir;
-      }
-      visited.add(nKey);
-      queue.push({ x: nx, y: ny, firstDir: dir, depth: 1 });
-    }
-  }
+  const queue: BfsNode[] = [
+    { x: startX, y: startY, firstDir: null, depth: 0 },
+  ];
 
   let head = 0;
   while (head < queue.length) {
@@ -172,22 +194,15 @@ function findFirstStepBfs(
       continue;
     }
 
-    for (const { dx, dy } of CARDINAL_DIRECTIONS) {
-      const nx = current.x + dx;
-      const ny = current.y + dy;
-      const nKey = keyOf(nx, ny);
-      if (!visited.has(nKey) && canStep(nx, ny)) {
-        if (isGoal(nx, ny)) {
-          return current.firstDir;
-        }
-        visited.add(nKey);
-        queue.push({
-          x: nx,
-          y: ny,
-          firstDir: current.firstDir,
-          depth: current.depth + 1,
-        });
-      }
+    const foundDir = expandBfsNeighbors(
+      current,
+      visited,
+      queue,
+      canStep,
+      isGoal,
+    );
+    if (foundDir) {
+      return foundDir;
     }
   }
 
@@ -357,10 +372,9 @@ export function decideBotAction(
     return { move: null, placeBomb: false };
   }
 
-  const nonBacktrack = safeMoves.filter(
-    ({ dx, dy }) =>
-      !lastPos || pos.x + dx !== lastPos.x || pos.y + dy !== lastPos.y,
+  const nonBacktrack = safeMoves.find(
+    ({ dx, dy }) => pos.x + dx !== lastPos?.x || pos.y + dy !== lastPos?.y,
   );
-  const chosen = nonBacktrack[0] ?? safeMoves[0];
+  const chosen = nonBacktrack ?? safeMoves[0];
   return { move: chosen.dir, placeBomb: false };
 }

@@ -88,7 +88,7 @@ export function resolvePlayerPaletteIndex(rawPlayerId: string): number {
 
   let hash = 0;
   for (let i = 0; i < id.length; i += 1) {
-    hash = (hash * 31 + id.charCodeAt(i)) % 4;
+    hash = (hash * 31 + (id.codePointAt(i) ?? 0)) % 4;
   }
   return Math.abs(hash) % 4;
 }

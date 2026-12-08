@@ -37,6 +37,13 @@ jest.mock("pixi.js", () => {
       item.parent = null;
     }
 
+    public removeFromParent(): void {
+      if (this.parent) {
+        this.parent.children = this.parent.children.filter((c) => c !== this);
+        this.parent = null;
+      }
+    }
+
     public removeChildren(): MockContainer[] {
       const copy = [...this.children];
       this.children = [];
@@ -117,6 +124,7 @@ jest.mock("pixi.js", () => {
   };
 });
 
+import { Container } from "pixi.js";
 import { EventBus } from "../core/EventBus";
 import { ArenaRenderer } from "./ArenaRenderer";
 
@@ -160,7 +168,9 @@ describe("ArenaRenderer", () => {
   });
 
   it("enchaîne les déplacements joueurs sans perte et rattrape les files longues", async () => {
+    const addChildSpy = jest.spyOn(Container.prototype, "addChild");
     await renderer.init();
+    const initialChildren = addChildSpy.mock.calls.length;
 
     // Pas rapide + queue jusqu'à débordement (>3 pas)
     bus.emit("player:moved", { playerId: "p1", x: 1, y: 0, direction: "RIGHT" });
@@ -169,15 +179,23 @@ describe("ArenaRenderer", () => {
     bus.emit("player:moved", { playerId: "p1", x: 4, y: 0, direction: "RIGHT" });
     bus.emit("player:moved", { playerId: "p1", x: 5, y: 0, direction: "RIGHT" });
 
-    // Avance de plusieurs ticks pour vider les animations
+    // Avance de plusieurs ticks pour vider les animations sans recréer le sprite de p1
     stepTicks(10, 60);
+    expect(addChildSpy.mock.calls).toHaveLength(initialChildren);
 
     // Création dynamique d'un joueur 3 (p3)
     bus.emit("player:moved", { playerId: "p3", x: 11, y: 0, direction: "LEFT" });
     stepTicks(5, 60);
+    expect(addChildSpy.mock.calls.length).toBeGreaterThan(initialChildren);
+    expect(tickerCallbacks).toHaveLength(1);
+    addChildSpy.mockRestore();
   });
 
   it("affiche bombes, explosions en croix, caisses détruites, bonus et élimination", async () => {
+    const addChildSpy = jest.spyOn(Container.prototype, "addChild");
+    const removeSpy = jest.spyOn(Container.prototype, "removeFromParent");
+    const destroySpy = jest.spyOn(Container.prototype, "destroy");
+
     await renderer.init();
     renderer.setLocalPlayerId("p1");
 
@@ -236,6 +254,14 @@ describe("ArenaRenderer", () => {
     bus.emit("player:eliminated", { playerId: "p2", x: 0, y: 1 });
     bus.emit("player:moved", { playerId: "p2", x: 1, y: 1 }); // ignoré car KO
     stepTicks(15, 100);
+
+    expect(removeSpy).toHaveBeenCalled();
+    expect(destroySpy).toHaveBeenCalled();
+    expect(addChildSpy.mock.calls.some(([child]) => !child.visible)).toBe(true);
+
+    addChildSpy.mockRestore();
+    removeSpy.mockRestore();
+    destroySpy.mockRestore();
   });
 
   it("nettoie proprement l'application PixiJS et les écouteurs lors de destroy()", async () => {

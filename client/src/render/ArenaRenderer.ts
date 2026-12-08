@@ -523,7 +523,7 @@ export class ArenaRenderer {
         update.direction,
       );
 
-    if (!entity || !entity.alive) {
+    if (!entity?.alive) {
       return;
     }
 
@@ -585,7 +585,7 @@ export class ArenaRenderer {
   private handlePlayerEliminated(event: PlayerEliminatedEvent): void {
     const id = normalizePlayerId(event.playerId);
     const entity = this.players.get(id);
-    if (!entity || !entity.alive) {
+    if (!entity?.alive) {
       return;
     }
 
@@ -679,7 +679,7 @@ export class ArenaRenderer {
   private removeExplodedBombSprite(event: BombExplodedEvent): void {
     if (event.bombId && this.activeBombs.has(event.bombId)) {
       const bomb = this.activeBombs.get(event.bombId)!;
-      bomb.sprite.parent?.removeChild(bomb.sprite);
+      bomb.sprite.removeFromParent();
       bomb.sprite.destroy();
       this.activeBombs.delete(event.bombId);
       return;
@@ -687,7 +687,7 @@ export class ArenaRenderer {
 
     for (const [key, bomb] of this.activeBombs.entries()) {
       if (bomb.x === event.x && bomb.y === event.y) {
-        bomb.sprite.parent?.removeChild(bomb.sprite);
+        bomb.sprite.removeFromParent();
         bomb.sprite.destroy();
         this.activeBombs.delete(key);
         return;
@@ -764,7 +764,7 @@ export class ArenaRenderer {
     const key = `${coord.x},${coord.y}`;
     const crateSprite = this.crateSprites.get(key);
     if (crateSprite) {
-      crateSprite.parent?.removeChild(crateSprite);
+      crateSprite.removeFromParent();
       crateSprite.destroy();
       this.crateSprites.delete(key);
     }
@@ -833,7 +833,7 @@ export class ArenaRenderer {
       return;
     }
 
-    bonus.sprite.parent?.removeChild(bonus.sprite);
+    bonus.sprite.removeFromParent();
     bonus.sprite.destroy();
     this.activeBonuses.delete(event.bonusId);
   }
@@ -948,7 +948,7 @@ export class ArenaRenderer {
       anim.elapsed += deltaMS;
 
       if (anim.elapsed >= anim.durationMs) {
-        anim.layer.removeChild(anim.sprite);
+        anim.sprite.removeFromParent();
         anim.sprite.destroy();
         this.timedAnimations.splice(i, 1);
         continue;

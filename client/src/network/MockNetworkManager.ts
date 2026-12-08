@@ -155,11 +155,7 @@ export class MockNetworkManager implements INetworkManager {
     const result: BotAgent[] = [];
     for (let i = 0; i < this.botCount; i += 1) {
       const preset = BOT_PRESETS[i];
-      const spawn =
-        i === 0
-          ? (this.customP2Start ??
-            (this.fullSimulation ? preset.defaultSpawn : { x: 11, y: 11 }))
-          : preset.defaultSpawn;
+      const spawn = this.resolveBotSpawn(i, preset);
       result.push({
         id: preset.id,
         name: preset.name,
@@ -173,6 +169,19 @@ export class MockNetworkManager implements INetworkManager {
       });
     }
     return result;
+  }
+
+  private resolveBotSpawn(index: number, preset: BotPreset): GridCoordinate {
+    if (index > 0) {
+      return preset.defaultSpawn;
+    }
+    if (this.customP2Start) {
+      return this.customP2Start;
+    }
+    if (this.fullSimulation) {
+      return preset.defaultSpawn;
+    }
+    return { x: 11, y: 11 };
   }
 
   /**

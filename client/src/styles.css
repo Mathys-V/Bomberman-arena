@@ -245,7 +245,7 @@ body {
 }
 
 .play-button-secondary.ready-active {
-  background: #38a856;
+  background: #1e7838;
   color: #ffffff;
 }
 
@@ -286,7 +286,7 @@ body {
   padding: 7px 14px;
   border: 1px solid rgb(255 255 255 / 18%);
   border-radius: 8px;
-  background: rgb(255 255 255 / 7%);
+  background: #1d2431;
   color: #f5f4ed;
   font: inherit;
   font-size: 13px;
@@ -296,7 +296,7 @@ body {
 }
 
 .back-arrow-btn:hover {
-  background: rgb(255 255 255 / 15%);
+  background: #2c3545;
   border-color: rgb(193 225 107 / 55%);
   transform: translateX(-2px);
 }
@@ -305,7 +305,7 @@ body {
   display: inline-block;
   padding: 4px 12px;
   border-radius: 999px;
-  background: rgb(193 225 107 / 14%);
+  background: #24301f;
   border: 1px solid rgb(193 225 107 / 35%);
   color: #c1e16b;
   font-size: 12px;
@@ -321,7 +321,7 @@ body {
   margin-top: 12px;
   border: 1px dashed rgb(193 225 107 / 55%);
   border-radius: 50%;
-  background: rgb(193 225 107 / 10%);
+  background: #1e291c;
   color: #c1e16b;
   font: inherit;
   font-size: 24px;
@@ -332,7 +332,7 @@ body {
 }
 
 .add-bot-btn:hover {
-  background: rgb(193 225 107 / 22%);
+  background: #2d3f22;
   border-color: #c1e16b;
   transform: scale(1.08);
 }
@@ -344,8 +344,8 @@ body {
   height: 22px;
   border: 0;
   border-radius: 50%;
-  background: rgb(255 255 255 / 10%);
-  color: #c8cbd0;
+  background: #252c38;
+  color: #d6dae0;
   font: inherit;
   font-size: 14px;
   line-height: 1;
@@ -353,7 +353,7 @@ body {
 }
 
 .remove-bot-btn:hover {
-  background: rgb(255 95 86 / 35%);
+  background: #8c2420;
   color: #ffffff;
 }
 
@@ -417,12 +417,12 @@ body {
 }
 
 .lobby-badge-ready {
-  background: rgb(56 168 86 / 22%);
-  color: #7ee89a;
+  background: #183828;
+  color: #8cf0a5;
 }
 
 .lobby-badge-waiting {
-  background: rgb(255 196 37 / 18%);
+  background: #39301a;
   color: #ffd76a;
 }
 
@@ -492,24 +492,24 @@ body {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 700;
-  background: rgb(255 255 255 / 8%);
-  color: #d0d5df;
+  background: #232d3b;
+  color: #d8dde6;
 }
 
 .hud-network-badge.is-online {
-  background: rgb(56 168 86 / 24%);
-  color: #7ee89a;
+  background: #1b3d2b;
+  color: #8cf0a5;
 }
 
 .hud-network-badge.is-mock {
-  background: rgb(77 148 255 / 24%);
-  color: #8dc2ff;
+  background: #1b314d;
+  color: #96c7ff;
 }
 
 .hud-network-badge.is-offline,
 .hud-network-badge.is-error {
-  background: rgb(255 95 86 / 24%);
-  color: #ff9c94;
+  background: #4a2224;
+  color: #ffa69e;
 }
 
 .hud-player-pill {
@@ -577,7 +577,7 @@ body {
   padding: 7px 14px;
   border: 1px solid rgb(255 255 255 / 16%);
   border-radius: 7px;
-  background: rgb(255 255 255 / 6%);
+  background: #202936;
   color: #f5f4ed;
   font: inherit;
   font-size: 12px;
@@ -586,7 +586,7 @@ body {
 }
 
 .hud-quit-btn:hover {
-  background: rgb(255 95 86 / 24%);
+  background: #542529;
   border-color: rgb(255 95 86 / 45%);
 }
 
@@ -672,7 +672,17 @@ canvas {
 
 @media (prefers-reduced-motion: reduce) {
   .play-button,
-  .mode-pill {
+  .mode-pill,
+  .menu-input,
+  .back-arrow-btn,
+  .add-bot-btn {
     transition-duration: 0.01ms;
+    transition-property: none;
+  }
+
+  .play-button:hover,
+  .back-arrow-btn:hover,
+  .add-bot-btn:hover {
+    transform: none;
   }
 }
