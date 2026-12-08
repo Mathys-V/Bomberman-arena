@@ -54,4 +54,38 @@ describe('Player', () => {
     expect(player.x).toBe(0);
     expect(player.y).toBe(0);
   });
+
+  it('devrait initialiser les statistiques par défaut et appliquer les bonus avec plafonds', () => {
+    const player = new Player(0, 0);
+    expect(player.bombRadius).toBe(2);
+    expect(player.maxBombs).toBe(1);
+    expect(player.speed).toBe(1);
+
+    // FIRE_UP plafonné à 5
+    player.applyBonus('FIRE_UP');
+    expect(player.bombRadius).toBe(3);
+    player.applyBonus('FIRE_UP');
+    player.applyBonus('FIRE_UP');
+    player.applyBonus('FIRE_UP');
+    expect(player.bombRadius).toBe(5);
+
+    // BOMB_UP plafonné à 5
+    for (let i = 0; i < 6; i += 1) {
+      player.applyBonus('BOMB_UP');
+    }
+    expect(player.maxBombs).toBe(5);
+
+    // SPEED_UP plafonné à 3
+    player.applyBonus('SPEED_UP');
+    expect(player.speed).toBe(2);
+    player.applyBonus('SPEED_UP');
+    player.applyBonus('SPEED_UP');
+    expect(player.speed).toBe(3);
+
+    // SKULL réduit bombRadius avec plancher à 1
+    for (let i = 0; i < 10; i += 1) {
+      player.applyBonus('SKULL');
+    }
+    expect(player.bombRadius).toBe(1);
+  });
 });

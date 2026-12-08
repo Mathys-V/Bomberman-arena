@@ -1,9 +1,8 @@
 // server/src/network/WebSocketServer.ts
 import { WebSocketServer as WSServer, WebSocket } from 'ws';
 import { EventRouter, ServerMessage } from './EventRouter';
-import { Grid } from '../engine/Grid';
+import { DEFAULT_GRID_SIZE, Grid } from '../engine/Grid';
 
-const DEFAULT_GRID_SIZE = 13;
 const DEFAULT_BOMB_DELAY_MS = 3000;
 
 export class WebSocketServer {
