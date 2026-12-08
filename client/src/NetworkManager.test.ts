@@ -26,8 +26,9 @@ describe("NetworkManager", () => {
     };
 
     const mockWebSocketConstructor = jest.fn().mockImplementation(() => fakeSocket);
-    (mockWebSocketConstructor as unknown as { OPEN: number; CLOSED: number }).OPEN = 1;
-    (mockWebSocketConstructor as unknown as { OPEN: number; CLOSED: number }).CLOSED = 3;
+    (mockWebSocketConstructor as unknown as { CONNECTING: number; OPEN: number; CLOSED: number }).CONNECTING = 0;
+    (mockWebSocketConstructor as unknown as { CONNECTING: number; OPEN: number; CLOSED: number }).OPEN = 1;
+    (mockWebSocketConstructor as unknown as { CONNECTING: number; OPEN: number; CLOSED: number }).CLOSED = 3;
 
     globalThis.WebSocket = mockWebSocketConstructor as unknown as typeof WebSocket;
     networkManager = new NetworkManager("ws://localhost:8080");
@@ -101,5 +102,50 @@ describe("NetworkManager", () => {
     }
 
     expect(callback).not.toHaveBeenCalled();
+  });
+
+  it("notifie les changements de statut réseau et nettoie lors du disconnect()", () => {
+    const statusCb = jest.fn();
+    const managed = new NetworkManager("ws://localhost:8080", statusCb);
+    (fakeSocket as unknown as { close: jest.Mock }).close = jest.fn();
+
+    managed.connect();
+    fakeSocket.onopen?.();
+    fakeSocket.onclose?.();
+    fakeSocket.onerror?.(new Event("error"));
+
+    expect(statusCb).toHaveBeenNthCalledWith(1, "connected");
+    expect(statusCb).toHaveBeenNthCalledWith(2, "disconnected");
+    expect(statusCb).toHaveBeenNthCalledWith(3, "error");
+
+    managed.disconnect();
+    expect((fakeSocket as unknown as { close: jest.Mock }).close).toHaveBeenCalledTimes(1);
+  });
+
+  it("met en file d'attente un message émis pendant la connexion puis l'envoie à l'ouverture", () => {
+    fakeSocket.readyState = 0; // CONNECTING
+    networkManager.connect();
+    const joinMsg = { type: "JOIN_LOBBY", payload: { playerName: "Lukas" } };
+    networkManager.sendMessage(joinMsg);
+
+    expect(mockSend).not.toHaveBeenCalled();
+
+    fakeSocket.readyState = 1; // OPEN
+    fakeSocket.onopen?.();
+    expect(mockSend).toHaveBeenCalledWith(JSON.stringify(joinMsg));
+
+    // Fermeture propre aussi si disconnect() survient en état CONNECTING
+    const pendingSocket = {
+      ...fakeSocket,
+      readyState: 0,
+      close: jest.fn(),
+    };
+    (globalThis.WebSocket as unknown as jest.Mock).mockImplementationOnce(
+      () => pendingSocket,
+    );
+    const abortingManager = new NetworkManager("ws://localhost:8080");
+    abortingManager.connect();
+    abortingManager.disconnect();
+    expect(pendingSocket.close).toHaveBeenCalledTimes(1);
   });
 });

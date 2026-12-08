@@ -81,4 +81,82 @@ describe("InputManager", () => {
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyQ" }));
     expect(mockCallback).not.toHaveBeenCalled();
   });
+
+  it("supporte setEnabled, destroy, la temporisation et ignore les champs de saisie", () => {
+    const throttledCb = jest.fn();
+    const manager = new InputManager(throttledCb, { moveCooldownMs: 500 });
+
+    const inputEl = document.createElement("input");
+    document.body.appendChild(inputEl);
+    inputEl.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "Space", bubbles: true }),
+    );
+    expect(throttledCb).not.toHaveBeenCalled();
+    inputEl.remove();
+
+    manager.setEnabled(false);
+    expect(manager.isEnabled()).toBe(false);
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowUp" }));
+    expect(throttledCb).not.toHaveBeenCalled();
+
+    manager.setEnabled(true);
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowUp" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowUp" }));
+    expect(throttledCb).toHaveBeenCalledTimes(1);
+
+    manager.destroy();
+    throttledCb.mockClear();
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Space" }));
+    expect(throttledCb).not.toHaveBeenCalled();
+  });
+
+  it("gère le maintien continu d'une touche (continuousHold), l'arrêt sur keyup et l'accélération", () => {
+    jest.useFakeTimers();
+    const holdCb = jest.fn();
+    const manager = new InputManager(holdCb, {
+      stepIntervalMs: 140,
+      continuousHold: true,
+    });
+
+    // Appui initial : émission immédiate
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowRight" }));
+    expect(holdCb).toHaveBeenCalledTimes(1);
+
+    // Les répétitions OS sont ignorées
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "ArrowRight", repeat: true }),
+    );
+    expect(holdCb).toHaveBeenCalledTimes(1);
+
+    // Le maintien continu émet régulièrement toutes les 140ms
+    jest.advanceTimersByTime(280);
+    expect(holdCb).toHaveBeenCalledTimes(3);
+
+    // Accélération (bonus Vitesse)
+    manager.setStepInterval(90);
+    jest.advanceTimersByTime(90);
+    expect(holdCb).toHaveBeenCalledTimes(4);
+
+    // Relâchement stoppe immédiatement le déplacement continu
+    window.dispatchEvent(new KeyboardEvent("keyup", { code: "ArrowRight" }));
+    jest.advanceTimersByTime(300);
+    expect(holdCb).toHaveBeenCalledTimes(4);
+
+    // Blur vide aussi les touches maintenues
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowDown" }));
+    window.dispatchEvent(new Event("blur"));
+    jest.advanceTimersByTime(300);
+    expect(holdCb).toHaveBeenCalledTimes(5);
+
+    // Passage en onglet caché (visibilitychange) stoppe également le maintien
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft" }));
+    document.dispatchEvent(new Event("visibilitychange"));
+    jest.advanceTimersByTime(300);
+    expect(holdCb).toHaveBeenCalledTimes(6);
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+
+    manager.destroy();
+    jest.useRealTimers();
+  });
 });
