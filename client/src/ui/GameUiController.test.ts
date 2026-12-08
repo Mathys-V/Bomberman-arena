@@ -360,10 +360,22 @@ describe("GameUiController", () => {
       playerId: "p1",
       type: "FIRE_UP",
     });
+    expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("2");
+    eventBus.emit("bonus:activated", {
+      playerId: "p1",
+      slot: 1,
+      type: "FIRE_UP",
+    });
     expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("3");
     eventBus.emit("bonus:collected", {
       bonusId: "b2",
       playerId: "p1",
+      type: "SKULL",
+    });
+    expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("3");
+    eventBus.emit("bonus:activated", {
+      playerId: "p1",
+      slot: 1,
       type: "SKULL",
     });
     expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("2");
