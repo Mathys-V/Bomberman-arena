@@ -128,6 +128,7 @@ export class ArenaRenderer {
   private localPlayerId: string;
   private localMoveDurationMs: number = BASE_MOVE_DURATION_MS;
   private bombVisualSeq: number = 0;
+  private destroyed: boolean = false;
 
   /**
    * Initialise le moteur de rendu sur un conteneur DOM cible.
@@ -180,6 +181,7 @@ export class ArenaRenderer {
    * Initialise PixiJS, charge les textures et branche les abonnements sur l'EventBus.
    */
   public async init(): Promise<void> {
+    this.destroyed = false;
     const app = new Application();
     await app.init({
       resizeTo: this.hostElement,
@@ -188,6 +190,11 @@ export class ArenaRenderer {
       resolution: window.devicePixelRatio || 1,
       autoDensity: true,
     });
+
+    if (this.destroyed) {
+      app.destroy(true, { children: true });
+      return;
+    }
 
     this.app = app;
     this.hostElement.replaceChildren(app.canvas);
@@ -208,7 +215,12 @@ export class ArenaRenderer {
     );
     app.stage.addChild(this.arenaContainer);
 
-    this.atlas = await loadSpriteAtlas(app, this.assetUrls);
+    const atlas = await loadSpriteAtlas(app, this.assetUrls);
+    if (this.destroyed) {
+      this.cleanupApp();
+      return;
+    }
+    this.atlas = atlas;
 
     this.drawFloorAndBorder();
     this.rebuildDecorFromGrid(this.currentGrid);
@@ -967,6 +979,7 @@ export class ArenaRenderer {
    * Nettoie l'intégralité des ressources PixiJS et désabonne l'EventBus.
    */
   public destroy(): void {
+    this.destroyed = true;
     for (const unsub of this.unsubscribers) {
       unsub();
     }
@@ -981,6 +994,10 @@ export class ArenaRenderer {
       this.resizeObserver = null;
     }
 
+    this.cleanupApp();
+  }
+
+  private cleanupApp(): void {
     this.players.clear();
     this.crateSprites.clear();
     this.activeBombs.clear();

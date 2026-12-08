@@ -26,6 +26,7 @@ body {
   background: #10130f;
 }
 
+[hidden],
 .hidden {
   display: none !important;
 }
@@ -40,10 +41,6 @@ body {
   background:
     radial-gradient(circle at center, rgb(10 14 26 / 74%), rgb(5 8 18 / 86%)),
     url("./assets/homeBackground.png") center / cover no-repeat;
-}
-
-.home-screen[hidden] {
-  display: none;
 }
 
 .home-screen::before {

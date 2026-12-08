@@ -39,6 +39,7 @@ export class InputManager {
   private readonly keydownHandler: (event: KeyboardEvent) => void;
   private readonly keyupHandler: (event: KeyboardEvent) => void;
   private readonly blurHandler: () => void;
+  private readonly visibilityHandler: () => void;
   private readonly continuousHold: boolean;
   private readonly heldMoveCodes: string[];
   private stepIntervalMs: number;
@@ -74,6 +75,11 @@ export class InputManager {
     };
     this.blurHandler = () => {
       this.clearHeldKeys();
+    };
+    this.visibilityHandler = () => {
+      if (typeof document !== "undefined" && document.hidden) {
+        this.clearHeldKeys();
+      }
     };
     this.initListeners();
   }
@@ -119,12 +125,18 @@ export class InputManager {
     window.removeEventListener("keydown", this.keydownHandler);
     window.removeEventListener("keyup", this.keyupHandler);
     window.removeEventListener("blur", this.blurHandler);
+    if (typeof document !== "undefined") {
+      document.removeEventListener("visibilitychange", this.visibilityHandler);
+    }
   }
 
   private initListeners(): void {
     window.addEventListener("keydown", this.keydownHandler);
     window.addEventListener("keyup", this.keyupHandler);
     window.addEventListener("blur", this.blurHandler);
+    if (typeof document !== "undefined") {
+      document.addEventListener("visibilitychange", this.visibilityHandler);
+    }
   }
 
   private clearHeldKeys(): void {

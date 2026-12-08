@@ -148,6 +148,14 @@ describe("InputManager", () => {
     jest.advanceTimersByTime(300);
     expect(holdCb).toHaveBeenCalledTimes(5);
 
+    // Passage en onglet caché (visibilitychange) stoppe également le maintien
+    Object.defineProperty(document, "hidden", { value: true, configurable: true });
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "ArrowLeft" }));
+    document.dispatchEvent(new Event("visibilitychange"));
+    jest.advanceTimersByTime(300);
+    expect(holdCb).toHaveBeenCalledTimes(6);
+    Object.defineProperty(document, "hidden", { value: false, configurable: true });
+
     manager.destroy();
     jest.useRealTimers();
   });

@@ -1,3 +1,4 @@
+import { PLAYER_SLOTS } from "../core/ArenaConfig";
 import { INetworkManager } from "./INetworkManager";
 import { decideBotAction } from "./BotAi";
 import {
@@ -36,9 +37,21 @@ interface BotPreset {
 }
 
 const BOT_PRESETS: readonly BotPreset[] = [
-  { id: "p2", name: "Bot Rouge", defaultSpawn: { x: 12, y: 12 } },
-  { id: "p3", name: "Bot Vert", defaultSpawn: { x: 12, y: 0 } },
-  { id: "p4", name: "Bot Or", defaultSpawn: { x: 0, y: 12 } },
+  {
+    id: PLAYER_SLOTS[1].id,
+    name: "Bot Rouge",
+    defaultSpawn: PLAYER_SLOTS[1].spawn,
+  },
+  {
+    id: PLAYER_SLOTS[2].id,
+    name: "Bot Vert",
+    defaultSpawn: PLAYER_SLOTS[2].spawn,
+  },
+  {
+    id: PLAYER_SLOTS[3].id,
+    name: "Bot Or",
+    defaultSpawn: PLAYER_SLOTS[3].spawn,
+  },
 ];
 
 /**
@@ -342,11 +355,11 @@ export class MockNetworkManager implements INetworkManager {
     if (ownerId === "p1" && !this.p1Alive) {
       return;
     }
-    if (
-      this.fullSimulation &&
-      ownerId === "p1" &&
-      this.countActiveBombsFor("p1") >= this.p1MaxBombs
-    ) {
+    const maxBombs =
+      ownerId === "p1"
+        ? this.p1MaxBombs
+        : (this.bots.find((b) => b.id === ownerId)?.maxBombs ?? 1);
+    if (this.fullSimulation && this.countActiveBombsFor(ownerId) >= maxBombs) {
       return;
     }
     if (this.fullSimulation && this.hasBombAt(bombX, bombY)) {
@@ -480,6 +493,7 @@ export class MockNetworkManager implements INetworkManager {
   private finishMatch(winnerId: string | null, reason: string): void {
     this.gameFinished = true;
     this.stopBotSimulation();
+    this.clearBombTimers();
     this.broadcast({
       event: "GAME_OVER",
       data: {
@@ -700,8 +714,16 @@ export class MockNetworkManager implements INetworkManager {
    * Simule le lancement de partie depuis le lobby et diffuse l'état initial.
    */
   private handleStartGame(): void {
+    this.clearBombTimers();
+    this.activeBombs.clear();
+    this.activeBonuses.clear();
     this.gameFinished = false;
     this.p1Alive = true;
+    this.p1MaxBombs = 1;
+    this.p1BombRadius = this.baseBombRadius;
+    this.bombSequence = 0;
+    this.bonusSequence = 0;
+    this.botMoveCounter = 0;
     this.p1X = this.p1Start.x;
     this.p1Y = this.p1Start.y;
     this.bots = this.createBotAgents();
@@ -893,15 +915,19 @@ export class MockNetworkManager implements INetworkManager {
     }
   }
 
+  private clearBombTimers(): void {
+    for (const timer of this.bombTimers) {
+      clearTimeout(timer);
+    }
+    this.bombTimers.clear();
+  }
+
   /**
    * Ferme et nettoie la simulation (bots, minuteries de bombes et écouteurs).
    */
   public disconnect(): void {
     this.stopBotSimulation();
-    for (const timer of this.bombTimers) {
-      clearTimeout(timer);
-    }
-    this.bombTimers.clear();
+    this.clearBombTimers();
     this.activeBombs.clear();
     this.activeBonuses.clear();
     this.listeners.length = 0;

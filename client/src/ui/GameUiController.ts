@@ -297,14 +297,14 @@ export class GameUiController {
       if (this.errorMsg) {
         this.errorMsg.textContent =
           "Le pseudo doit comporter au moins 2 caractères.";
-        this.errorMsg.style.display = "block";
+        this.errorMsg.classList.remove("hidden");
       }
       return;
     }
 
     if (this.errorMsg) {
       this.errorMsg.textContent = "";
-      this.errorMsg.style.display = "none";
+      this.errorMsg.classList.add("hidden");
     }
 
     this.localPlayerName = pseudo;
@@ -538,7 +538,6 @@ export class GameUiController {
 
       if (this.gameScreen) {
         this.gameScreen.hidden = false;
-        this.gameScreen.classList.remove("hidden");
       }
       this.lobbyScreen?.classList.add("hidden");
       this.homeScreen?.classList.add("hidden");
@@ -559,7 +558,6 @@ export class GameUiController {
       this.lobbyScreen?.classList.remove("hidden");
       if (this.gameScreen) {
         this.gameScreen.hidden = true;
-        this.gameScreen.classList.add("hidden");
       }
     } finally {
       this.isStarting = false;
@@ -609,7 +607,6 @@ export class GameUiController {
     }
 
     this.gameOverModal.hidden = false;
-    this.gameOverModal.classList.remove("hidden");
   }
 
   private hideGameOverModal(): void {
@@ -617,7 +614,6 @@ export class GameUiController {
       return;
     }
     this.gameOverModal.hidden = true;
-    this.gameOverModal.classList.add("hidden");
   }
 
   private async triggerReplay(): Promise<void> {
@@ -635,7 +631,6 @@ export class GameUiController {
     this.hideGameOverModal();
     if (this.gameScreen) {
       this.gameScreen.hidden = true;
-      this.gameScreen.classList.add("hidden");
     }
     this.homeScreen?.classList.add("hidden");
     this.lobbyScreen?.classList.remove("hidden");
@@ -649,10 +644,13 @@ export class GameUiController {
     this.hideGameOverModal();
     if (this.gameScreen) {
       this.gameScreen.hidden = true;
-      this.gameScreen.classList.add("hidden");
     }
     this.lobbyScreen?.classList.add("hidden");
     this.homeScreen?.classList.remove("hidden");
+    if (this.errorMsg) {
+      this.errorMsg.textContent = "";
+      this.errorMsg.classList.add("hidden");
+    }
     if (this.launchStatus) {
       this.launchStatus.textContent = "";
     }

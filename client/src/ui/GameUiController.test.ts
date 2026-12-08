@@ -15,7 +15,7 @@ function buildDomFixture(): void {
       <form id="menu-form">
         <input id="pseudo-input" data-cy="pseudo-input" type="text" />
         <button id="join-btn" data-cy="join-btn" type="submit">Rejoindre</button>
-        <div id="error-msg" data-cy="error-msg" style="display: none;"></div>
+        <div id="error-msg" data-cy="error-msg" class="error-message hidden"></div>
       </form>
     </section>
 
@@ -32,7 +32,7 @@ function buildDomFixture(): void {
       <output id="launch-status"></output>
     </section>
 
-    <section id="game-screen" class="game-screen hidden" hidden>
+    <section id="game-screen" class="game-screen" hidden>
       <header id="game-hud">
         <button id="quit-game-btn" type="button">← Retour</button>
         <span id="hud-network-status"></span>
@@ -42,7 +42,7 @@ function buildDomFixture(): void {
         <strong id="hud-stat-speed">1</strong>
       </header>
       <div id="game-board"></div>
-      <div id="game-over-modal" class="hidden" hidden>
+      <div id="game-over-modal" hidden>
         <h2 id="game-over-title"></h2>
         <p id="game-over-subtitle"></p>
         <button id="replay-btn" type="button">Rejouer</button>
@@ -86,9 +86,14 @@ describe("GameUiController", () => {
     input.value = "A";
     joinBtn.click();
 
-    expect(errorMsg.style.display).toBe("block");
+    expect(errorMsg.classList.contains("hidden")).toBe(false);
     expect(errorMsg.textContent).toContain("au moins 2 caractères");
     expect(actions.onJoinLobby).not.toHaveBeenCalled();
+
+    input.value = "Lukas";
+    joinBtn.click();
+    expect(errorMsg.classList.contains("hidden")).toBe(true);
+    expect(errorMsg.textContent).toBe("");
   });
 
   it("bascule entre mode En ligne et Hors-ligne avant de rejoindre", () => {

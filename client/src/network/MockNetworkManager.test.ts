@@ -366,4 +366,49 @@ describe("MockNetworkManager", () => {
     mock.disconnect();
     botMock.disconnect();
   });
+
+  it("annule les bombes en attente après GAME_OVER et réinitialise l'état lors d'un nouveau START_GAME", () => {
+    const dualBombMap = [
+      ".......",
+      ".#.#.#.",
+      ".......",
+      ".#.#.#.",
+      ".....B.",
+    ];
+    const mock = new MockNetworkManager(dualBombMap, 1000, 1, {
+      fullSimulation: true,
+      p1Start: { x: 0, y: 0 },
+      p2Start: { x: 6, y: 4 },
+      bonusDropChance: 0,
+    });
+    const events: Array<{ event?: string }> = [];
+    mock.listen((msg) => {
+      events.push(msg as { event?: string });
+    });
+
+    mock.sendMessage({ type: "START_GAME", payload: {} });
+    // p1 pose sa bombe en (0,0) et reste sur place pour perdre à t=1000ms
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    // Le bot pose une seconde bombe à t=200ms (devrait exploser à t=1200ms)
+    mock.startBotSimulation(200);
+    jest.advanceTimersByTime(400);
+    expect(events.filter((e) => e.event === "BOMB_PLACED")).toHaveLength(2);
+
+    // À t=1000ms, p1 est éliminé -> GAME_OVER doit annuler la bombe du bot
+    jest.advanceTimersByTime(600);
+    expect(events.some((e) => e.event === "GAME_OVER")).toBe(true);
+    expect(events.filter((e) => e.event === "BOMB_EXPLODED")).toHaveLength(1);
+
+    jest.advanceTimersByTime(2000);
+    expect(events.filter((e) => e.event === "BOMB_EXPLODED")).toHaveLength(1);
+
+    // Un second START_GAME réinitialise complètement l'état
+    mock.sendMessage({ type: "START_GAME", payload: {} });
+    const startEvents = events.filter((e) => e.event === "GAME_STARTED");
+    expect(startEvents).toHaveLength(2);
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    expect(events.filter((e) => e.event === "BOMB_PLACED")).toHaveLength(3);
+
+    mock.disconnect();
+  });
 });

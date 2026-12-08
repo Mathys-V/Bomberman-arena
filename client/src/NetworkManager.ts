@@ -131,7 +131,10 @@ export class NetworkManager implements INetworkManager {
       this.socket.onclose = null;
       this.socket.onerror = null;
       this.socket.onmessage = null;
-      if (this.socket.readyState === WebSocket.OPEN) {
+      if (
+        this.socket.readyState === WebSocket.OPEN ||
+        this.socket.readyState === WebSocket.CONNECTING
+      ) {
         this.socket.close();
       }
       this.socket = null;

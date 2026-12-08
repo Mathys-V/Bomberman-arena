@@ -264,10 +264,37 @@ describe("ArenaRenderer", () => {
     destroySpy.mockRestore();
   });
 
-  it("nettoie proprement l'application PixiJS et les écouteurs lors de destroy()", async () => {
+  it("nettoie proprement l'application PixiJS, ResizeObserver et annule une init interrompue", async () => {
+    const mockObserve = jest.fn();
+    const mockDisconnect = jest.fn();
+    const observerCallbacks: Array<() => void> = [];
+    const prevObserver = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = jest.fn((cb: () => void) => {
+      observerCallbacks.push(cb);
+      return {
+        observe: mockObserve,
+        disconnect: mockDisconnect,
+        unobserve: jest.fn(),
+      };
+    }) as unknown as typeof ResizeObserver;
+
     await renderer.init();
+    expect(mockObserve).toHaveBeenCalledWith(host);
+    observerCallbacks[0]?.();
+
     renderer.destroy();
+    expect(mockDisconnect).toHaveBeenCalledTimes(1);
     expect(mockAppDestroy).toHaveBeenCalledTimes(1);
     expect(host.children).toHaveLength(0);
+
+    // Vérifie l'annulation propre si destroy() survient pendant init()
+    const abortedRenderer = new ArenaRenderer(host, bus, "p1");
+    const pendingInit = abortedRenderer.init();
+    abortedRenderer.destroy();
+    await pendingInit;
+    expect(mockAppDestroy).toHaveBeenCalledTimes(2);
+    expect(mockObserve).toHaveBeenCalledTimes(1);
+
+    globalThis.ResizeObserver = prevObserver;
   });
 });

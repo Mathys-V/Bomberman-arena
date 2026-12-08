@@ -185,8 +185,13 @@ async function launchArenaSession(): Promise<void> {
     activeSession.localPlayerId,
     ARENA_ASSET_URLS,
   );
-  await renderer.init();
   activeSession.renderer = renderer;
+  await renderer.init();
+
+  if (activeSession.renderer !== renderer) {
+    renderer.destroy();
+    return;
+  }
 
   activeSession.inputManager = new InputManager(
     (message) => {

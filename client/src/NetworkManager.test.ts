@@ -133,5 +133,19 @@ describe("NetworkManager", () => {
     fakeSocket.readyState = 1; // OPEN
     fakeSocket.onopen?.();
     expect(mockSend).toHaveBeenCalledWith(JSON.stringify(joinMsg));
+
+    // Fermeture propre aussi si disconnect() survient en état CONNECTING
+    const pendingSocket = {
+      ...fakeSocket,
+      readyState: 0,
+      close: jest.fn(),
+    };
+    (globalThis.WebSocket as unknown as jest.Mock).mockImplementationOnce(
+      () => pendingSocket,
+    );
+    const abortingManager = new NetworkManager("ws://localhost:8080");
+    abortingManager.connect();
+    abortingManager.disconnect();
+    expect(pendingSocket.close).toHaveBeenCalledTimes(1);
   });
 });
