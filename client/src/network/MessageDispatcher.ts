@@ -1,12 +1,37 @@
-import { EventBus } from "../core/EventBus";
+import { EventBus, GameEvents } from "../core/EventBus";
 import {
   parseBombExploded,
   parseBombPlaced,
+  parseBonusCollected,
+  parseBonusSpawned,
   parseGameOver,
+  parseGameStarted,
   parseGridUpdated,
   parseLobbyUpdated,
+  parsePlayerEliminated,
   parsePositionUpdated,
 } from "../types/game";
+
+/**
+ * Association entre un analyseur de message et le nom d'événement cible sur l'EventBus.
+ */
+interface DispatchRule<E extends keyof GameEvents> {
+  readonly event: E;
+  readonly parse: (raw: unknown) => GameEvents[E] | null;
+}
+
+const DISPATCH_RULES: readonly DispatchRule<keyof GameEvents>[] = [
+  { event: "player:moved", parse: parsePositionUpdated },
+  { event: "player:eliminated", parse: parsePlayerEliminated },
+  { event: "bomb:placed", parse: parseBombPlaced },
+  { event: "bomb:exploded", parse: parseBombExploded },
+  { event: "bonus:spawned", parse: parseBonusSpawned },
+  { event: "bonus:collected", parse: parseBonusCollected },
+  { event: "grid:updated", parse: parseGridUpdated },
+  { event: "lobby:updated", parse: parseLobbyUpdated },
+  { event: "game:started", parse: parseGameStarted },
+  { event: "game:over", parse: parseGameOver },
+] as readonly DispatchRule<keyof GameEvents>[];
 
 /**
  * Répartiteur de messages réseau côté client (Pattern Dispatcher / SOLID SRP).
@@ -32,42 +57,24 @@ export class MessageDispatcher {
    * @returns true si le message a été reconnu et distribué, false sinon.
    */
   public dispatch(rawData: unknown): boolean {
-    const positionUpdate = parsePositionUpdated(rawData);
-    if (positionUpdate) {
-      this.eventBus.emit("player:moved", positionUpdate);
-      return true;
-    }
-
-    const bombPlaced = parseBombPlaced(rawData);
-    if (bombPlaced) {
-      this.eventBus.emit("bomb:placed", bombPlaced);
-      return true;
-    }
-
-    const bombExploded = parseBombExploded(rawData);
-    if (bombExploded) {
-      this.eventBus.emit("bomb:exploded", bombExploded);
-      return true;
-    }
-
-    const gridUpdate = parseGridUpdated(rawData);
-    if (gridUpdate) {
-      this.eventBus.emit("grid:updated", gridUpdate);
-      return true;
-    }
-
-    const lobbyUpdate = parseLobbyUpdated(rawData);
-    if (lobbyUpdate) {
-      this.eventBus.emit("lobby:updated", lobbyUpdate);
-      return true;
-    }
-
-    const gameOver = parseGameOver(rawData);
-    if (gameOver) {
-      this.eventBus.emit("game:over", gameOver);
-      return true;
+    for (const rule of DISPATCH_RULES) {
+      const parsed = rule.parse(rawData);
+      if (parsed !== null) {
+        this.emitRule(rule.event, parsed);
+        return true;
+      }
     }
 
     return false;
+  }
+
+  /**
+   * Émet de façon typée un événement validé sur le bus.
+   */
+  private emitRule<E extends keyof GameEvents>(
+    event: E,
+    payload: GameEvents[E],
+  ): void {
+    this.eventBus.emit(event, payload);
   }
 }

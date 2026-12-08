@@ -9,9 +9,20 @@
 export type Direction = "UP" | "DOWN" | "LEFT" | "RIGHT";
 
 /**
- * Types d'actions émises par le client.
+ * Types d'actions émises par le client vers le serveur ou le mock.
  */
-export type ActionType = "PLAYER_MOVE" | "PLACE_BOMB" | "JOIN_LOBBY";
+export type ActionType =
+  | "PLAYER_MOVE"
+  | "PLACE_BOMB"
+  | "JOIN_LOBBY"
+  | "PLAYER_READY"
+  | "START_GAME"
+  | "SET_BOT_COUNT";
+
+/**
+ * Types de bonus / power-ups disponibles dans l'arène.
+ */
+export type BonusType = "BOMB_UP" | "FIRE_UP" | "SPEED_UP" | "SKULL";
 
 /**
  * Coordonnées (x, y) d'une case sur la grille de l'arène.
@@ -61,6 +72,37 @@ export interface GridUpdateEvent {
 }
 
 /**
+ * Données décrivant l'apparition d'un bonus sur une case libre.
+ */
+export interface BonusSpawnedEvent {
+  readonly bonusId: string;
+  readonly type: BonusType;
+  readonly x: number;
+  readonly y: number;
+}
+
+/**
+ * Données décrivant le ramassage d'un bonus par un joueur.
+ */
+export interface BonusCollectedEvent {
+  readonly bonusId: string;
+  readonly playerId: string;
+  readonly type: BonusType;
+  readonly x?: number;
+  readonly y?: number;
+}
+
+/**
+ * Données décrivant l'élimination d'un joueur par une explosion.
+ */
+export interface PlayerEliminatedEvent {
+  readonly playerId: string;
+  readonly x?: number;
+  readonly y?: number;
+  readonly byPlayerId?: string;
+}
+
+/**
  * Informations sur un joueur présent dans le lobby.
  */
 export interface LobbyPlayerInfo {
@@ -76,6 +118,15 @@ export interface LobbyUpdateEvent {
   readonly lobbyId: string;
   readonly status: string;
   readonly players: readonly LobbyPlayerInfo[];
+}
+
+/**
+ * Données décrivant le lancement officiel d'une partie.
+ */
+export interface GameStartedEvent {
+  readonly lobbyId: string;
+  readonly players: readonly PlayerPositionUpdate[];
+  readonly grid?: readonly (readonly number[])[];
 }
 
 /**
@@ -95,12 +146,17 @@ export interface GameMessage {
   readonly payload: {
     readonly direction?: Direction;
     readonly playerName?: string;
+    readonly ready?: boolean;
+    readonly botCount?: number;
   };
   readonly event?: ActionType;
   readonly data?: {
     readonly direction?: Direction;
     readonly playerName?: string;
+    readonly name?: string;
     readonly playerId?: string;
+    readonly ready?: boolean;
+    readonly botCount?: number;
     readonly x?: number;
     readonly y?: number;
   };
@@ -219,6 +275,22 @@ export function isDirection(value: unknown): value is Direction {
 }
 
 /**
+ * Vérifie si une valeur correspond à un type de bonus reconnu.
+ *
+ * @param value Valeur inconnue à tester.
+ * @returns true si la valeur est un BonusType valide.
+ */
+export function isBonusType(value: unknown): value is BonusType {
+  return (
+    typeof value === "string" &&
+    (value === "BOMB_UP" ||
+      value === "FIRE_UP" ||
+      value === "SPEED_UP" ||
+      value === "SKULL")
+  );
+}
+
+/**
  * Extrait une chaîne non vide ou retourne une valeur par défaut.
  *
  * @param value Valeur inconnue.
@@ -230,6 +302,49 @@ function readNonEmptyString(value: unknown, fallback: string): string {
     return value;
   }
   return fallback;
+}
+
+/**
+ * Extrait une chaîne optionnelle non vide.
+ *
+ * @param value Valeur inconnue.
+ * @returns La chaîne si non vide, sinon undefined.
+ */
+function readOptionalString(value: unknown): string | undefined {
+  if (typeof value === "string" && value.length > 0) {
+    return value;
+  }
+  return undefined;
+}
+
+/**
+ * Vérifie qu'une valeur représente une matrice numérique 2D valide.
+ *
+ * @param value Valeur inconnue à vérifier.
+ * @returns Matrice numérique copiée ou null si invalide.
+ */
+export function normalizeGridMatrix(rawGrid: unknown): number[][] | null {
+  if (!Array.isArray(rawGrid) || rawGrid.length === 0) {
+    return null;
+  }
+
+  const matrix: number[][] = [];
+  for (const row of rawGrid) {
+    if (!Array.isArray(row) || row.length === 0) {
+      return null;
+    }
+
+    const parsedRow: number[] = [];
+    for (const cell of row) {
+      if (typeof cell !== "number" || !Number.isFinite(cell)) {
+        return null;
+      }
+      parsedRow.push(cell);
+    }
+    matrix.push(parsedRow);
+  }
+
+  return matrix;
 }
 
 /**
@@ -279,10 +394,7 @@ export function parseBombPlaced(raw: unknown): BombPlacedEvent | null {
   }
 
   const playerId = readNonEmptyString(content.playerId, "p1");
-  const bombId =
-    typeof content.bombId === "string" && content.bombId.length > 0
-      ? content.bombId
-      : undefined;
+  const bombId = readOptionalString(content.bombId);
   const radius = typeof content.radius === "number" ? content.radius : undefined;
 
   return {
@@ -311,10 +423,7 @@ export function parseBombExploded(raw: unknown): BombExplodedEvent | null {
     return null;
   }
 
-  const bombId =
-    typeof content.bombId === "string" && content.bombId.length > 0
-      ? content.bombId
-      : undefined;
+  const bombId = readOptionalString(content.bombId);
 
   return {
     bombId,
@@ -323,21 +432,6 @@ export function parseBombExploded(raw: unknown): BombExplodedEvent | null {
     affectedTiles: parseCoordinateList(content.affectedTiles),
     destroyedCrates: parseCoordinateList(content.destroyedCrates),
   };
-}
-
-/**
- * Vérifie qu'une valeur représente une matrice numérique 2D valide.
- *
- * @param value Valeur inconnue à vérifier.
- * @returns true si value est un tableau non vide de tableaux de nombres.
- */
-function isNumericMatrix(value: unknown): value is number[][] {
-  if (!Array.isArray(value) || value.length === 0) {
-    return false;
-  }
-  return value.every(
-    (row) => Array.isArray(row) && row.every((cell) => typeof cell === "number"),
-  );
 }
 
 /**
@@ -355,13 +449,99 @@ export function parseGridUpdated(raw: unknown): GridUpdateEvent | null {
     return null;
   }
 
-  const rawGrid = envelope.content.grid;
-  if (!isNumericMatrix(rawGrid)) {
+  const grid = normalizeGridMatrix(envelope.content.grid);
+  if (!grid) {
+    return null;
+  }
+
+  return { grid };
+}
+
+/**
+ * Analyse et extrait un événement d'apparition de bonus (`BONUS_SPAWNED`).
+ *
+ * @param raw Données brutes reçues du réseau.
+ * @returns Un objet BonusSpawnedEvent typé ou null si non valide.
+ */
+export function parseBonusSpawned(raw: unknown): BonusSpawnedEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "BONUS_SPAWNED") {
+    return null;
+  }
+
+  const { content } = envelope;
+  if (
+    !isBonusType(content.type) ||
+    typeof content.x !== "number" ||
+    typeof content.y !== "number"
+  ) {
+    return null;
+  }
+
+  const bonusId = readNonEmptyString(
+    content.bonusId,
+    `bonus-${content.x}-${content.y}`,
+  );
+
+  return {
+    bonusId,
+    type: content.type,
+    x: content.x,
+    y: content.y,
+  };
+}
+
+/**
+ * Analyse et extrait un événement de ramassage de bonus (`BONUS_COLLECTED`).
+ *
+ * @param raw Données brutes reçues du réseau.
+ * @returns Un objet BonusCollectedEvent typé ou null si non valide.
+ */
+export function parseBonusCollected(raw: unknown): BonusCollectedEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "BONUS_COLLECTED") {
+    return null;
+  }
+
+  const { content } = envelope;
+  if (!isBonusType(content.type) || typeof content.playerId !== "string") {
     return null;
   }
 
   return {
-    grid: rawGrid.map((row) => [...row]),
+    bonusId: readNonEmptyString(content.bonusId, "bonus"),
+    playerId: content.playerId,
+    type: content.type,
+    x: typeof content.x === "number" ? content.x : undefined,
+    y: typeof content.y === "number" ? content.y : undefined,
+  };
+}
+
+/**
+ * Analyse et extrait un événement d'élimination d'un joueur (`PLAYER_ELIMINATED`).
+ *
+ * @param raw Données brutes reçues du réseau.
+ * @returns Un objet PlayerEliminatedEvent typé ou null si non valide.
+ */
+export function parsePlayerEliminated(
+  raw: unknown,
+): PlayerEliminatedEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "PLAYER_ELIMINATED") {
+    return null;
+  }
+
+  const { content } = envelope;
+  const playerId = readOptionalString(content.playerId);
+  if (!playerId) {
+    return null;
+  }
+
+  return {
+    playerId,
+    x: typeof content.x === "number" ? content.x : undefined,
+    y: typeof content.y === "number" ? content.y : undefined,
+    byPlayerId: readOptionalString(content.byPlayerId),
   };
 }
 
@@ -420,6 +600,62 @@ export function parseLobbyUpdated(raw: unknown): LobbyUpdateEvent | null {
 }
 
 /**
+ * Analyse un élément de position initiale d'un joueur au lancement de partie.
+ *
+ * @param value Élément brut du tableau players.
+ * @returns Un objet PlayerPositionUpdate ou null si invalide.
+ */
+function parseSpawnPosition(value: unknown): PlayerPositionUpdate | null {
+  if (
+    !isRecord(value) ||
+    typeof value.playerId !== "string" ||
+    typeof value.x !== "number" ||
+    typeof value.y !== "number"
+  ) {
+    return null;
+  }
+  const direction = isDirection(value.direction) ? value.direction : undefined;
+  return {
+    playerId: value.playerId,
+    x: value.x,
+    y: value.y,
+    direction,
+  };
+}
+
+/**
+ * Analyse et extrait l'événement de lancement de partie (`GAME_STARTED`).
+ *
+ * @param raw Données brutes reçues du réseau.
+ * @returns Un objet GameStartedEvent typé ou null si non valide.
+ */
+export function parseGameStarted(raw: unknown): GameStartedEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "GAME_STARTED") {
+    return null;
+  }
+
+  const { content } = envelope;
+  const players: PlayerPositionUpdate[] = [];
+  if (Array.isArray(content.players)) {
+    for (const entry of content.players) {
+      const spawn = parseSpawnPosition(entry);
+      if (spawn) {
+        players.push(spawn);
+      }
+    }
+  }
+
+  const grid = normalizeGridMatrix(content.grid) ?? undefined;
+
+  return {
+    lobbyId: readNonEmptyString(content.lobbyId, "default_room"),
+    players,
+    grid,
+  };
+}
+
+/**
  * Analyse et extrait un événement de fin de partie (`GAME_OVER`).
  *
  * @param raw Données brutes reçues du réseau.
@@ -432,14 +668,8 @@ export function parseGameOver(raw: unknown): GameOverEvent | null {
   }
 
   const { content } = envelope;
-  const winnerId =
-    typeof content.winnerId === "string" && content.winnerId.length > 0
-      ? content.winnerId
-      : null;
-  const reason =
-    typeof content.reason === "string" && content.reason.length > 0
-      ? content.reason
-      : undefined;
+  const winnerId = readOptionalString(content.winnerId) ?? null;
+  const reason = readOptionalString(content.reason);
 
   return {
     winnerId,

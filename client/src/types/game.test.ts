@@ -1,11 +1,16 @@
 import {
+  isBonusType,
   isDirection,
   isGridCoordinate,
   parseBombExploded,
   parseBombPlaced,
+  parseBonusCollected,
+  parseBonusSpawned,
   parseGameOver,
+  parseGameStarted,
   parseGridUpdated,
   parseLobbyUpdated,
+  parsePlayerEliminated,
   parsePositionUpdated,
 } from "./game";
 
@@ -299,6 +304,88 @@ describe("game types & validators", () => {
 
     it("retourne null pour un autre événement", () => {
       expect(parseGameOver({ event: "OTHER", data: {} })).toBeNull();
+    });
+  });
+
+  describe("isBonusType", () => {
+    it("valide les types de bonus reconnus et rejette les autres", () => {
+      expect(isBonusType("BOMB_UP")).toBe(true);
+      expect(isBonusType("FIRE_UP")).toBe(true);
+      expect(isBonusType("SPEED_UP")).toBe(true);
+      expect(isBonusType("SKULL")).toBe(true);
+      expect(isBonusType("LASER")).toBe(false);
+    });
+  });
+
+  describe("parseBonusSpawned & parseBonusCollected", () => {
+    it("analyse BONUS_SPAWNED et génère un bonusId par défaut si absent", () => {
+      expect(
+        parseBonusSpawned({
+          event: "BONUS_SPAWNED",
+          data: { type: "FIRE_UP", x: 4, y: 2 },
+        }),
+      ).toEqual({
+        bonusId: "bonus-4-2",
+        type: "FIRE_UP",
+        x: 4,
+        y: 2,
+      });
+      expect(
+        parseBonusSpawned({ event: "BONUS_SPAWNED", data: { type: "INVALID" } }),
+      ).toBeNull();
+    });
+
+    it("analyse BONUS_COLLECTED et rejette les trames incomplètes", () => {
+      expect(
+        parseBonusCollected({
+          event: "BONUS_COLLECTED",
+          data: { bonusId: "bon-1", playerId: "p1", type: "BOMB_UP", x: 1, y: 1 },
+        }),
+      ).toEqual({
+        bonusId: "bon-1",
+        playerId: "p1",
+        type: "BOMB_UP",
+        x: 1,
+        y: 1,
+      });
+      expect(
+        parseBonusCollected({ event: "BONUS_COLLECTED", data: { type: "BOMB_UP" } }),
+      ).toBeNull();
+    });
+  });
+
+  describe("parsePlayerEliminated & parseGameStarted", () => {
+    it("analyse PLAYER_ELIMINATED avec ou sans position", () => {
+      expect(
+        parsePlayerEliminated({
+          event: "PLAYER_ELIMINATED",
+          data: { playerId: "p2", x: 5, y: 5, byPlayerId: "p1" },
+        }),
+      ).toEqual({ playerId: "p2", x: 5, y: 5, byPlayerId: "p1" });
+      expect(
+        parsePlayerEliminated({ event: "PLAYER_ELIMINATED", data: {} }),
+      ).toBeNull();
+    });
+
+    it("analyse GAME_STARTED et filtre les spawns invalides", () => {
+      expect(
+        parseGameStarted({
+          event: "GAME_STARTED",
+          data: {
+            lobbyId: "room-7",
+            players: [
+              { playerId: "p1", x: 0, y: 0, direction: "DOWN" },
+              { playerId: 123, x: 0, y: 0 },
+            ],
+            grid: [[0, 1]],
+          },
+        }),
+      ).toEqual({
+        lobbyId: "room-7",
+        players: [{ playerId: "p1", x: 0, y: 0, direction: "DOWN" }],
+        grid: [[0, 1]],
+      });
+      expect(parseGameStarted({ event: "OTHER", data: {} })).toBeNull();
     });
   });
 });
