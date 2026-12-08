@@ -1,7 +1,11 @@
 import * as crypto from 'node:crypto';
 
+/** Taille par défaut de l'arène carrée Bomberman Arena (13x13 cases). */
 export const DEFAULT_GRID_SIZE = 13;
 
+/**
+ * Grille 2D de l'arène serveur (`0` = vide, `1` = mur incassable, `2` = caisse destructible).
+ */
 export class Grid {
   readonly width: number;
   readonly height: number;
@@ -46,10 +50,22 @@ export class Grid {
     );
   }
 
-  getLayout(): number[][] {
+  /**
+   * Retourne la matrice 2D représentant l'état courant de la grille.
+   *
+   * @returns Tableau 2D `layout[y][x]` de dimensions `height x width`.
+   */
+  public getLayout(): number[][] {
     return this.layout;
   }
 
+  /**
+   * Indique si une case empêche le déplacement (hors limites, mur fixe ou caisse).
+   *
+   * @param x Coordonnée horizontale (colonne).
+   * @param y Coordonnée verticale (ligne).
+   * @returns `true` si la case est bloquante, `false` si elle est praticable.
+   */
   public isObstacle(x: number, y: number): boolean {
     // Empêche de sortir des limites du tableau (hors de la carte)
     if (y < 0 || y >= this.layout.length || x < 0 || x >= this.layout[0].length) {
@@ -59,7 +75,14 @@ export class Grid {
     return this.layout[y][x] !== 0;
   }
 
-  destroyCrate(x: number, y: number): boolean {
+  /**
+   * Détruit une caisse destructible (`2` -> `0`) aux coordonnées indiquées.
+   *
+   * @param x Coordonnée horizontale (colonne).
+   * @param y Coordonnée verticale (ligne).
+   * @returns `true` si une caisse a été détruite, `false` sinon.
+   */
+  public destroyCrate(x: number, y: number): boolean {
     // Vérification des limites de la grille
     if (x < 0 || x >= this.width || y < 0 || y >= this.height) {
       return false;
