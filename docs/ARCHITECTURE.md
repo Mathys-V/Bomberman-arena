@@ -4,23 +4,74 @@
 
 Le projet Bomberman Arena repose sur une architecture "Monorepo" séparant distinctement la logique métier et l'interface :
 
-- Le Serveur (Node.js) agit comme la source de vérité. Il gère la grille, les collisions, les algorithmes d'explosion (ex: explosion en croix) et valide les actions des joueurs.
-- Le Client (Vite + PixiJS) est un client dit "léger". Il se contente de capter les inputs (clavier) via un InputManager, d'envoyer ces intentions au serveur, et d'afficher le rendu graphique en fonction des états reçus.
+- Le Serveur (Node.js) agit comme la source de vérité. Il gère la grille (`13x13`), les collisions, les algorithmes d'explosion (en croix avec destruction de caisses) et valide les actions des joueurs.
+- Le Client (Vite + PixiJS) est un client dit "léger" et découplé : `InputManager` capte les entrées clavier, `NetworkManager` (ou `MockNetworkManager` hors-ligne) gère le transport WebSocket, `MessageDispatcher` valide les trames entrantes et `EventBus` notifie le moteur de rendu PixiJS (`main.ts`).
 - Le packaging final en application de bureau (Windows/Mac/Linux) est assuré par Tauri.
+
+```mermaid
+flowchart LR
+    subgraph Client["Client (Tauri + Vite + PixiJS)"]
+        UI["Rendu PixiJS & UI Menu/Lobby (main.ts)"]
+        IM["InputManager (Clavier)"]
+        EB["EventBus (Typé)"]
+        MD["MessageDispatcher"]
+        NM["INetworkManager\n(NetworkManager / MockNetworkManager)"]
+
+        IM -->|"Envoi intentions"| NM
+        NM -->|"Trames brutes (unknown)"| MD
+        MD -->|"Événements typés"| EB
+        EB -->|"Mise à jour affichage"| UI
+    end
+
+    subgraph Server["Serveur Node.js (Docker)"]
+        WS["WebSocketServer (ws :8080)"]
+        ER["EventRouter"]
+        ENG["Moteur de Jeu\n(Grid 13x13, Player, Bomb)"]
+
+        WS <-->|"JSON"| ER
+        ER <-->|"Validation & État"| ENG
+    end
+
+    NM <-->|"WebSocket Temps Réel"| WS
+```
 
 ## 2. Protocole de Communication (WebSocket)
 
-Les communications s'effectuent en temps réel via le protocole WebSocket (port 8080). Les payloads sont au format JSON.
+Les communications s'effectuent en temps réel via le protocole WebSocket (port `8080`). Les trames sont échangées au format JSON `{ "event": "...", "data": { ... } }` (le client accepte également `{ "type": "...", "payload": { ... } }` via `MessageDispatcher`).
 
-Messages envoyés par le Client vers le Serveur :
+```mermaid
+sequenceDiagram
+    participant C1 as Client A (PixiJS)
+    participant S as Serveur Node.js (EventRouter)
+    participant C2 as Client B (PixiJS)
 
-- Déplacement : `{ "type": "PLAYER_MOVE", "payload": { "direction": "UP" } }`
-- Poser une bombe : `{ "type": "PLACE_BOMB", "payload": {} }`
+    C1->>S: JOIN_LOBBY { lobbyId, playerId, name }
+    S-->>C1: LOBBY_UPDATED { lobbyId, status, players }
+    S-->>C2: LOBBY_UPDATED { lobbyId, status, players }
 
-Messages envoyés par le Serveur vers le Client :
+    C1->>S: PLAYER_MOVE { playerId, direction }
+    Note over S: Validation collision (Player + Grid 13x13)
+    S-->>C1: POSITION_UPDATED { playerId, x, y, direction }
+    S-->>C2: POSITION_UPDATED { playerId, x, y, direction }
 
-- Mise à jour globale : `{ "type": "GAME_STATE", "payload": { "players": [...], "grid": [...] } }`
-- Déconnexion : `{ "type": "PLAYER_DISCONNECT", "payload": { "playerId": "1234" } }`
+    C1->>S: PLACE_BOMB { playerId, x, y }
+    S-->>C1: BOMB_PLACED { playerId, x, y }
+    S-->>C2: BOMB_PLACED { playerId, x, y }
+```
+
+### Messages envoyés par le Client vers le Serveur :
+
+- Rejoindre le lobby : `{ "event": "JOIN_LOBBY", "data": { "lobbyId": "default_room", "playerId": "p1", "name": "Joueur1" } }`
+- Déplacement : `{ "event": "PLAYER_MOVE", "data": { "playerId": "p1", "direction": "UP" } }` (`UP` | `DOWN` | `LEFT` | `RIGHT`)
+- Poser une bombe : `{ "event": "PLACE_BOMB", "data": { "playerId": "p1", "x": 1, "y": 1 } }`
+
+### Messages diffusés (Broadcast) par le Serveur vers les Clients :
+
+- Mise à jour du lobby : `{ "event": "LOBBY_UPDATED", "data": { "lobbyId": "default_room", "status": "waiting", "players": [{ "id": "p1", "name": "Joueur1", "ready": true }] } }`
+- Position validée : `{ "event": "POSITION_UPDATED", "data": { "playerId": "p1", "x": 1, "y": 0, "direction": "UP" } }`
+- Bombe posée : `{ "event": "BOMB_PLACED", "data": { "bombId": "mock-bomb-1", "playerId": "p1", "x": 1, "y": 1, "radius": 2 } }`
+- Explosion & destruction de caisses : `{ "event": "BOMB_EXPLODED", "data": { "bombId": "mock-bomb-1", "x": 1, "y": 1, "affectedTiles": [...], "destroyedCrates": [...] } }`
+- État de grille / Fin de partie : `GRID_UPDATED` (`{ "grid": number[][] }`), `GAME_OVER` (`{ "winnerId": "p1", "reason": "elimination" }`), et `ERROR` (`{ "code": "UNKNOWN_EVENT" | "INVALID_JSON", "message": "..." }`).
 
 ## 3. Guide de Déploiement et d'Exécution
 

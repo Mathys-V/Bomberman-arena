@@ -1,7 +1,9 @@
-import { WebSocketServer } from "./WebSocketServer";
-import WebSocket from "ws";
+import { WebSocketServer } from './WebSocketServer';
+import { Grid } from '../engine/Grid';
+import { EventRouter } from './EventRouter';
+import WebSocket from 'ws';
 
-describe("WebSocketServer Wrapper", () => {
+describe('WebSocketServer Wrapper', () => {
   const PORT = 8092;
   let wsServer: WebSocketServer;
 
@@ -13,29 +15,27 @@ describe("WebSocketServer Wrapper", () => {
     wsServer.stop();
   });
 
-  it("devrait démarrer le serveur, router un message et s arrêter proprement", (done) => {
+  it('devrait démarrer le serveur, router un message et s arrêter proprement', (done) => {
     wsServer.start(PORT);
 
     const client = new WebSocket(`ws://localhost:${PORT}`);
 
-    client.on("open", () => {
-      client.send(
-        JSON.stringify({
-          event: "PLAYER_MOVE",
-          data: { direction: "UP", playerId: "test_p1" },
-        }),
-      );
+    client.on('open', () => {
+      client.send(JSON.stringify({
+        event: 'PLAYER_MOVE',
+        data: { direction: 'UP', playerId: 'test_p1' }
+      }));
     });
 
-    client.on("message", (messageData) => {
+    client.on('message', (messageData) => {
       const response = JSON.parse(messageData.toString());
-      expect(response.event).toBe("POSITION_UPDATED");
-      expect(response.data.direction).toBe("UP");
+      expect(response.event).toBe('POSITION_UPDATED');
+      expect(response.data.direction).toBe('UP');
 
       client.close();
     });
 
-    client.on("close", () => {
+    client.on('close', () => {
       // Attendre un court délai pour que le serveur traite la fermeture côté socket
       setTimeout(() => {
         done();
@@ -43,59 +43,165 @@ describe("WebSocketServer Wrapper", () => {
     });
   });
 
-  it("diffuse BOMB_EXPLODED à tous les clients connectés", (done) => {
-    wsServer.start(PORT);
+  it('devrait diffuser BOMB_PLACED puis BOMB_EXPLODED à tous les clients connectés', (done) => {
+    const grid = new Grid(5, 5);
+    const layout = grid.getLayout();
+    layout[2][2] = 0;
+    layout[2][3] = 2;
 
-    const clients = [
-      new WebSocket(`ws://localhost:${PORT}`),
-      new WebSocket(`ws://localhost:${PORT}`),
-    ];
-    let openClients = 0;
-    let explodedMessages = 0;
-    let closedClients = 0;
-    let closingClients = false;
+    const bombPort = 8093;
+    wsServer = new WebSocketServer(grid, 50);
+    wsServer.start(bombPort);
 
-    for (const client of clients) {
-      client.on("open", () => {
-        openClients += 1;
-        if (openClients === clients.length) {
-          clients[0].send(
-            JSON.stringify({
-              event: "PLACE_BOMB",
-              data: { playerId: "broadcast-test-player", x: 0, y: 0 },
-            }),
-          );
-        }
-      });
+    const clientA = new WebSocket(`ws://localhost:${bombPort}`);
+    const clientB = new WebSocket(`ws://localhost:${bombPort}`);
+    const eventsA: string[] = [];
+    const eventsB: string[] = [];
+    let openCount = 0;
 
-      client.on("message", (messageData) => {
-        const response = JSON.parse(messageData.toString());
-        if (response.event === "BOMB_EXPLODED") {
-          expect(response.data.affectedTiles).toContainEqual({ x: 0, y: 0 });
-          expect(response.data.destroyedCrates).toBeInstanceOf(Array);
-          explodedMessages += 1;
+    let finished = false;
+    const finishIfReady = () => {
+      if (
+        !finished &&
+        eventsA.includes('BOMB_EXPLODED') &&
+        eventsB.includes('BOMB_EXPLODED')
+      ) {
+        finished = true;
+        expect(eventsA).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED']);
+        expect(eventsB).toEqual(['BOMB_PLACED', 'BOMB_EXPLODED']);
+        expect(grid.getLayout()[2][3]).toBe(0);
 
-          if (explodedMessages === clients.length) {
-            closingClients = true;
-            clients.forEach((connectedClient) => connectedClient.close());
-          }
-        }
-      });
-
-      client.on("close", () => {
-        if (closingClients) {
-          closedClients += 1;
-          if (closedClients === clients.length) {
+        let closedCount = 0;
+        const onClosed = () => {
+          closedCount += 1;
+          if (closedCount === 2) {
             setTimeout(done, 50);
           }
-        }
+        };
+        clientA.once('close', onClosed);
+        clientB.once('close', onClosed);
+        clientA.close();
+        clientB.close();
+      }
+    };
+
+    const onOpen = () => {
+      openCount += 1;
+      if (openCount === 2) {
+        clientA.send(JSON.stringify({
+          event: 'PLACE_BOMB',
+          data: { playerId: 'p1', x: 2, y: 2, radius: 1 }
+        }));
+      }
+    };
+
+    clientA.on('open', onOpen);
+    clientB.on('open', onOpen);
+
+    clientA.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString()) as { event: string };
+      eventsA.push(msg.event);
+      finishIfReady();
+    });
+
+    clientB.on('message', (raw) => {
+      const msg = JSON.parse(raw.toString()) as {
+        event: string;
+        data: { destroyedCrates?: Array<{ x: number; y: number }> };
+      };
+      eventsB.push(msg.event);
+      if (msg.event === 'BOMB_EXPLODED') {
+        expect(msg.data.destroyedCrates).toContainEqual({ x: 3, y: 2 });
+      }
+      finishIfReady();
+    });
+  });
+
+  it('devrait diffuser GAME_OVER à tous les clients quand il ne reste qu un survivant', (done) => {
+    EventRouter.reset();
+    const grid = new Grid(5, 5);
+    grid.getLayout().forEach((row) => row.fill(0));
+
+    const gameOverPort = 8095;
+    wsServer = new WebSocketServer(grid, 50);
+    wsServer.start(gameOverPort);
+
+    const clientA = new WebSocket(`ws://localhost:${gameOverPort}`);
+    const clientB = new WebSocket(`ws://localhost:${gameOverPort}`);
+    const gameOvers: Array<{ winnerId: string | null; reason: string }> = [];
+    let openCount = 0;
+
+    const onMessage = (raw: WebSocket.RawData) => {
+      const msg = JSON.parse(raw.toString()) as {
+        event: string;
+        data: { winnerId: string | null; reason: string };
+      };
+      if (msg.event !== 'GAME_OVER') {
+        return;
+      }
+      gameOvers.push(msg.data);
+      if (gameOvers.length === 2) {
+        expect(gameOvers).toEqual([
+          { winnerId: 'go-p2', reason: 'last_player_standing' },
+          { winnerId: 'go-p2', reason: 'last_player_standing' }
+        ]);
+        let closedCount = 0;
+        const onClosed = () => {
+          closedCount += 1;
+          if (closedCount === 2) {
+            EventRouter.reset();
+            setTimeout(done, 50);
+          }
+        };
+        clientA.once('close', onClosed);
+        clientB.once('close', onClosed);
+        clientA.close();
+        clientB.close();
+      }
+    };
+
+    const onOpen = () => {
+      openCount += 1;
+      if (openCount === 2) {
+        clientA.send(JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'go-p1' } }));
+        clientB.send(JSON.stringify({ event: 'JOIN_LOBBY', data: { playerId: 'go-p2' } }));
+        // go-p1 est en (0, 0) : sa propre bombe l'élimine, go-p2 (12, 0) survit
+        clientA.send(JSON.stringify({ event: 'PLACE_BOMB', data: { playerId: 'go-p1', radius: 1 } }));
+      }
+    };
+
+    clientA.on('open', onOpen);
+    clientB.on('open', onOpen);
+    clientA.on('message', onMessage);
+    clientB.on('message', onMessage);
+  });
+
+  it('devrait envoyer ERROR uniquement au client émetteur en cas de JSON invalide', (done) => {
+    const errPort = 8094;
+    wsServer.start(errPort);
+
+    const client = new WebSocket(`ws://localhost:${errPort}`);
+
+    client.on('open', () => {
+      client.send('JSON invalide');
+    });
+
+    client.on('message', (raw) => {
+      const response = JSON.parse(raw.toString()) as {
+        event: string;
+        data: { code: string };
+      };
+      expect(response.event).toBe('ERROR');
+      expect(response.data.code).toBe('INVALID_JSON');
+      client.once('close', () => {
+        setTimeout(done, 50);
       });
+      client.close();
+    });
+  });
 
-      client.on("error", done);
-    }
-  }, 10000);
-
-  it("ne devrait rien faire si stop() est appelé sans démarrage préalable", () => {
+  it('ne devrait rien faire si stop() ou broadcast() est appelé sans démarrage préalable', () => {
+    expect(() => wsServer.broadcast({ event: 'TEST', data: {} })).not.toThrow();
     expect(() => wsServer.stop()).not.toThrow();
   });
 });

@@ -1,4 +1,4 @@
-import { Bomb } from './Bomb';
+import { Bomb, ExplosionTileResult } from './Bomb';
 import { Grid } from '../engine/Grid';
 
 describe('Bomb Entity', () => {
@@ -73,7 +73,7 @@ describe('Bomb Entity', () => {
         layout[1][2] = 1; // Mur incassable en haut
 
         const bomb = new Bomb(2, 2, 'player1', 1);
-        const results = bomb.explode(grid);
+        const results: ExplosionTileResult[] = bomb.explode(grid);
 
         // La caisse à droite doit être devenue une case vide (0)
         expect(grid.getLayout()[2][3]).toBe(0);

@@ -1,4 +1,14 @@
 import { Grid } from '../engine/Grid';
+
+/**
+ * Résultat d'une case impactée lors de l'explosion d'une bombe.
+ */
+export interface ExplosionTileResult {
+    x: number;
+    y: number;
+    destroyedCrate: boolean;
+}
+
 export class Bomb {
     public x: number;
     public y: number;
@@ -69,7 +79,13 @@ export class Bomb {
         return tiles;
     }
 
-    public explode(grid: Grid): { x: number; y: number; destroyedCrate: boolean }[] {
+    /**
+     * Déclenche l'explosion de la bombe sur la grille et détruit les caisses touchées.
+     *
+     * @param grid Grille de jeu courante.
+     * @returns Liste des cases impactées avec indication de destruction de caisse.
+     */
+    public explode(grid: Grid): ExplosionTileResult[] {
         const tiles = this.getExplosionTiles(grid);
         
         return tiles.map((tile) => ({
