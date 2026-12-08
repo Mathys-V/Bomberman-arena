@@ -201,7 +201,7 @@ export class EventRouter {
    */
   private static handleJoinLobby(data: Record<string, unknown>): ServerMessage {
     const playerId = this.readString(data.playerId, 'unknown');
-    const playerName = this.readString(data.name, 'Player');
+    const playerName = this.readString(data.name ?? data.playerName, 'Player');
     const requestedLobbyId = this.readString(data.lobbyId, this.lobbyId);
 
     if (!this.lobbyPlayers.has(playerId) && this.lobbyPlayers.size >= MAX_PLAYERS) {
@@ -496,8 +496,8 @@ export class EventRouter {
     }
 
     const player = this.players.get(playerId);
-    const x = this.readNumber(data.x, player?.x ?? 0);
-    const y = this.readNumber(data.y, player?.y ?? 0);
+    const x = this.readNumber(data.x, player ? player.x : 0);
+    const y = this.readNumber(data.y, player ? player.y : 0);
     const defaultRadius = player ? player.bombRadius : DEFAULT_BOMB_RADIUS;
     const radius = this.readNumber(data.radius, defaultRadius);
     const grid = options.grid ?? this.grid;

@@ -9,6 +9,9 @@ export interface ExplosionTileResult {
     destroyedCrate: boolean;
 }
 
+/**
+ * Entité représentant une bombe posée sur l'arène, son minuteur et sa propagation en croix.
+ */
 export class Bomb {
     public x: number;
     public y: number;
@@ -16,6 +19,14 @@ export class Bomb {
     public radius: number;
     public isExploded: boolean;
 
+    /**
+     * Crée une nouvelle bombe aux coordonnées données.
+     *
+     * @param x Coordonnée X sur la grille.
+     * @param y Coordonnée Y sur la grille.
+     * @param ownerId Identifiant du joueur ayant posé la bombe.
+     * @param radius Portée de l'explosion en nombre de cases (défaut : 2).
+     */
     constructor(x: number, y: number, ownerId: string, radius: number = 2) {
         this.x = x;
         this.y = y;
@@ -24,15 +35,26 @@ export class Bomb {
         this.isExploded = false;
     }
 
-    // Déclenche le compte à rebours asynchrone
+    /**
+     * Déclenche le compte à rebours asynchrone avant l'explosion de la bombe.
+     *
+     * @param delayInMs Délai d'attente en millisecondes.
+     * @param onExplode Callback exécuté au moment de l'explosion.
+     */
     public startTimer(delayInMs: number, onExplode: () => void): void {
         setTimeout(() => {
             this.isExploded = true;
             onExplode();
         }, delayInMs);
     }
-    // Retourne un tableau des coordonnées (x,y) touchées par l'explosion en croix
-    // Retourne les coordonnées (x,y) touchées, en s'arrêtant sur les obstacles
+
+    /**
+     * Calcule les coordonnées (x, y) touchées par l'explosion en croix,
+     * en s'arrêtant avant les murs incassables (`1`) et après la première caisse (`2`).
+     *
+     * @param grid Grille de jeu courante.
+     * @returns Liste des coordonnées impactées (incluant toujours le centre).
+     */
     public getExplosionTiles(grid: Grid): { x: number, y: number }[] {
         const tiles: { x: number, y: number }[] = [];
         const layout = grid.getLayout();

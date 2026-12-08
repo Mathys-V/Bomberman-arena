@@ -19,6 +19,12 @@ export class Player {
   public maxBombs: number = DEFAULT_PLAYER_MAX_BOMBS;
   public speed: number = DEFAULT_PLAYER_SPEED;
 
+  /**
+   * Initialise un joueur vivant aux coordonnées de départ spécifiées.
+   *
+   * @param x Coordonnée horizontale initiale.
+   * @param y Coordonnée verticale initiale.
+   */
   constructor(public x: number, public y: number) {}
 
   /**

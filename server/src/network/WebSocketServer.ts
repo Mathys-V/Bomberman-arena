@@ -5,6 +5,9 @@ import { DEFAULT_GRID_SIZE, Grid } from '../engine/Grid';
 
 const DEFAULT_BOMB_DELAY_MS = 3000;
 
+/**
+ * Wrapper orienté objet autour du serveur WebSocket `ws` gérant le routage et le broadcast global.
+ */
 export class WebSocketServer {
   private wss: WSServer | null = null;
   private readonly grid: Grid;
@@ -42,6 +45,11 @@ export class WebSocketServer {
     });
   }
 
+  /**
+   * Démarre l'écoute WebSocket sur le port indiqué et connecte les messages à `EventRouter`.
+   *
+   * @param port Port TCP d'écoute du serveur WebSocket.
+   */
   public start(port: number): void {
     this.wss = new WSServer({ port });
 
@@ -74,6 +82,9 @@ export class WebSocketServer {
     });
   }
 
+  /**
+   * Arrête proprement le serveur WebSocket s'il est démarré.
+   */
   public stop(): void {
     if (this.wss) {
       this.wss.close();

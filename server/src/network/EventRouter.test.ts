@@ -505,14 +505,20 @@ describe('EventRouter (WebSocket Logic)', () => {
       expect(activation?.event).toBe('BONUS_ACTIVATED');
 
       // La prochaine bombe de p1 sans radius explicite profite du bonus activé.
+      // La prochaine bombe de p1 sans radius ni coordonnées explicites utilise sa position (3, 2) et FIRE_UP (radius 3)
       const nextBomb = EventRouter.handleMessage(
         JSON.stringify({
           event: 'PLACE_BOMB',
-          data: { playerId: 'p1', x: 3, y: 2 }
+          data: { playerId: 'p1' }
         }),
         { onBroadcast }
       );
-      expect((nextBomb?.data as { radius: number }).radius).toBe(3);
+      expect(nextBomb?.data).toMatchObject({
+        playerId: 'p1',
+        x: 3,
+        y: 2,
+        radius: 3
+      });
     });
   });
 
