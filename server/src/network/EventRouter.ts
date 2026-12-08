@@ -1,7 +1,8 @@
 // server/src/network/EventRouter.ts
 import { Player } from '../engine/Player';
-import { Grid } from '../engine/Grid';
+import { DEFAULT_GRID_SIZE, Grid } from '../engine/Grid';
 import { Bomb, ExplosionTileResult } from '../entities/Bomb';
+import { BonusItem, BonusManager } from '../entities/Bonus';
 
 /** Message JSON envoyé par un client WebSocket. */
 export interface ClientMessage {
@@ -18,9 +19,10 @@ export interface ServerMessage {
 /** Callback invoqué lorsqu'un événement asynchrone doit être diffusé à tous les clients. */
 export type BroadcastCallback = (message: ServerMessage) => void;
 
-/** Options de routage permettant d'injecter la grille, le diffuseur réseau et le délai d'explosion. */
+/** Options de routage permettant d'injecter la grille, les bonus, le diffuseur réseau et le délai d'explosion. */
 export interface HandleMessageOptions {
   grid?: Grid;
+  bonusManager?: BonusManager;
   onBroadcast?: BroadcastCallback;
   bombDelayMs?: number;
 }
@@ -46,7 +48,7 @@ interface TilePosition {
   y: number;
 }
 
-const GRID_SIZE = 13;
+const GRID_SIZE = DEFAULT_GRID_SIZE;
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 4;
 const DEFAULT_BOMB_DELAY_MS = 3000;
@@ -73,6 +75,7 @@ export class EventRouter {
   private static readonly lobbyPlayers: Map<string, { name: string; ready: boolean }> = new Map();
   private static readonly eliminatedPlayers = new Set<string>();
   private static grid: Grid = new Grid(GRID_SIZE, GRID_SIZE);
+  private static bonusManager: BonusManager = new BonusManager();
   private static lobbyId = 'default_room';
   private static gameStatus: 'waiting' | 'playing' = 'waiting';
   private static bombSequence = 0;
@@ -96,13 +99,29 @@ export class EventRouter {
   }
 
   /**
-   * Réinitialise complètement l'état du lobby, des joueurs, de la grille, du compteur de bombes
+   * Injecte un gestionnaire de bonus personnalisé (utile pour les tests déterministes).
+   * @param customBonusManager Instance de BonusManager à utiliser.
+   */
+  public static setBonusManager(customBonusManager: BonusManager): void {
+    this.bonusManager = customBonusManager;
+  }
+
+  /**
+   * Retourne le gestionnaire de bonus actif côté serveur.
+   */
+  public static getBonusManager(): BonusManager {
+    return this.bonusManager;
+  }
+
+  /**
+   * Réinitialise complètement l'état du lobby, des joueurs, de la grille, des bonus, des bombes
    * et de la fin de partie. Les bombes encore en attente de la partie précédente sont ignorées.
    */
   public static reset(): void {
     this.players.clear();
     this.lobbyPlayers.clear();
     this.grid = new Grid(GRID_SIZE, GRID_SIZE);
+    this.bonusManager = new BonusManager();
     this.lobbyId = 'default_room';
     this.gameStatus = 'waiting';
     this.bombSequence = 0;
@@ -152,7 +171,7 @@ export class EventRouter {
       case 'GET_GRID':
         return this.handleGetGrid();
       case 'PLAYER_MOVE':
-        return this.handlePlayerMove(data);
+        return this.handlePlayerMove(data, options);
       case 'PLACE_BOMB':
         return this.handlePlaceBomb(data, options);
       default:
@@ -316,6 +335,7 @@ export class EventRouter {
     }
 
     this.grid = new Grid(GRID_SIZE, GRID_SIZE);
+    this.bonusManager.clear();
     this.gameStatus = 'playing';
     this.resetMatchState();
 
@@ -354,16 +374,20 @@ export class EventRouter {
   }
 
   /**
-   * Valide et applique le déplacement d'un joueur avec collisions serveur.
-   * Refusé après GAME_OVER ; un joueur éliminé reste immobile.
+   * Valide et applique le déplacement d'un joueur avec collisions serveur et ramassage de bonus.
+   * Refusé après GAME_OVER ; un joueur éliminé reste immobile et ne ramasse rien.
    */
-  private static handlePlayerMove(data: Record<string, unknown>): ServerMessage {
+  private static handlePlayerMove(
+    data: Record<string, unknown>,
+    options: HandleMessageOptions
+  ): ServerMessage {
     if (this.isGameOver) {
       return this.gameOverError();
     }
 
     const pId = this.readString(data.playerId, 'unknown');
     const direction = data.direction as 'UP' | 'DOWN' | 'LEFT' | 'RIGHT';
+    const grid = options.grid ?? this.grid;
 
     if (!this.players.has(pId)) {
       const startX = this.readNumber(data.x, 0);
@@ -374,7 +398,8 @@ export class EventRouter {
     const player = this.players.get(pId)!;
 
     if (!this.eliminatedPlayers.has(pId)) {
-      player.move(direction, this.grid);
+      player.move(direction, grid);
+      this.handleBonusPickup(pId, player, options);
     }
 
     return {
@@ -386,6 +411,33 @@ export class EventRouter {
         direction
       }
     };
+  }
+
+  /**
+   * Vérifie si un bonus est présent sur la case du joueur, applique son effet et diffuse BONUS_COLLECTED.
+   */
+  private static handleBonusPickup(
+    playerId: string,
+    player: Player,
+    options: HandleMessageOptions
+  ): void {
+    const manager = options.bonusManager ?? this.bonusManager;
+    const collected = manager.collectAt(player.x, player.y);
+    if (!collected) {
+      return;
+    }
+
+    player.applyBonus(collected.type);
+    options.onBroadcast?.({
+      event: 'BONUS_COLLECTED',
+      data: {
+        bonusId: collected.bonusId,
+        playerId,
+        type: collected.type,
+        x: collected.x,
+        y: collected.y
+      }
+    });
   }
 
   /**
@@ -415,7 +467,9 @@ export class EventRouter {
     const knownPlayer = this.players.get(playerId);
     const x = knownPlayer ? knownPlayer.x : this.readNumber(data.x, 0);
     const y = knownPlayer ? knownPlayer.y : this.readNumber(data.y, 0);
-    const radius = this.readNumber(data.radius, DEFAULT_BOMB_RADIUS);
+    // La portée par défaut tient compte des bonus de portée ramassés par le joueur.
+    const defaultRadius = knownPlayer ? knownPlayer.bombRadius : DEFAULT_BOMB_RADIUS;
+    const radius = this.readNumber(data.radius, defaultRadius);
     const grid = options.grid ?? this.grid;
     const delayMs = options.bombDelayMs ?? DEFAULT_BOMB_DELAY_MS;
 
@@ -430,14 +484,7 @@ export class EventRouter {
         return;
       }
 
-      const explosionMessage = this.buildExplosionMessage(bombId, bomb, grid);
-      options.onBroadcast?.(explosionMessage);
-
-      const affectedTiles = explosionMessage.data.affectedTiles as TilePosition[];
-      const gameOverMessage = this.applyExplosionDamage(affectedTiles);
-      if (gameOverMessage) {
-        options.onBroadcast?.(gameOverMessage);
-      }
+      this.handleExplosion(bombId, bomb, grid, options);
     });
 
     return {
@@ -453,20 +500,22 @@ export class EventRouter {
   }
 
   /**
-   * Exécute l'explosion de la bombe sur la grille et construit le message BOMB_EXPLODED.
+   * Exécute l'explosion de la bombe, diffuse BOMB_EXPLODED, fait apparaître d'éventuels bonus,
+   * puis élimine les joueurs touchés et diffuse GAME_OVER si la partie est terminée.
    */
-  private static buildExplosionMessage(
+  private static handleExplosion(
     bombId: string,
     bomb: Bomb,
-    grid: Grid
-  ): ServerMessage {
+    grid: Grid,
+    options: HandleMessageOptions
+  ): void {
     const results: ExplosionTileResult[] = bomb.explode(grid);
     const affectedTiles = results.map(({ x, y }) => ({ x, y }));
     const destroyedCrates = results
       .filter((tile) => tile.destroyedCrate)
       .map(({ x, y }) => ({ x, y }));
 
-    return {
+    options.onBroadcast?.({
       event: 'BOMB_EXPLODED',
       data: {
         bombId,
@@ -476,7 +525,39 @@ export class EventRouter {
         affectedTiles,
         destroyedCrates
       }
-    };
+    });
+
+    this.spawnBonusesForCrates(destroyedCrates, options);
+
+    const gameOverMessage = this.applyExplosionDamage(affectedTiles);
+    if (gameOverMessage) {
+      options.onBroadcast?.(gameOverMessage);
+    }
+  }
+
+  /**
+   * Tente de faire apparaître un bonus sur chaque caisse détruite et diffuse BONUS_SPAWNED.
+   */
+  private static spawnBonusesForCrates(
+    destroyedCrates: ReadonlyArray<{ x: number; y: number }>,
+    options: HandleMessageOptions
+  ): void {
+    const manager = options.bonusManager ?? this.bonusManager;
+
+    for (const crate of destroyedCrates) {
+      const spawned: BonusItem | null = manager.trySpawnAt(crate.x, crate.y);
+      if (spawned) {
+        options.onBroadcast?.({
+          event: 'BONUS_SPAWNED',
+          data: {
+            bonusId: spawned.bonusId,
+            type: spawned.type,
+            x: spawned.x,
+            y: spawned.y
+          }
+        });
+      }
+    }
   }
 
   /**

@@ -1,6 +1,7 @@
 // server/src/network/EventRouter.test.ts
 import { EventRouter, LobbyPlayer, ServerMessage } from './EventRouter';
 import { Grid } from '../engine/Grid';
+import { BonusManager } from '../entities/Bonus';
 
 describe('EventRouter (WebSocket Logic)', () => {
   beforeEach(() => {
@@ -302,6 +303,7 @@ describe('EventRouter (WebSocket Logic)', () => {
 
       const response = EventRouter.handleMessage(raw, {
         grid,
+        bonusManager: new BonusManager(0),
         onBroadcast,
         bombDelayMs: 3000
       });
@@ -370,6 +372,76 @@ describe('EventRouter (WebSocket Logic)', () => {
       expect(placedData.radius).toBe(2);
 
       expect(() => jest.advanceTimersByTime(3000)).not.toThrow();
+    });
+
+    it('doit diffuser BONUS_SPAWNED lors de la destruction d une caisse et BONUS_COLLECTED au ramassage', () => {
+      const grid = new Grid(5, 5);
+      const layout = grid.getLayout();
+      layout[2][2] = 0;
+      layout[2][3] = 2; // Caisse à droite
+      layout[2][1] = 0;
+      layout[1][2] = 1;
+      layout[3][2] = 1;
+      EventRouter.setGrid(grid);
+
+      const deterministicBonuses = new BonusManager(1, () => 0);
+      EventRouter.setBonusManager(deterministicBonuses);
+      expect(EventRouter.getBonusManager()).toBe(deterministicBonuses);
+
+      const onBroadcast = jest.fn<void, [ServerMessage]>();
+      EventRouter.handleMessage(
+        JSON.stringify({
+          event: 'PLACE_BOMB',
+          data: { playerId: 'p1', x: 2, y: 2, radius: 1 }
+        }),
+        { onBroadcast, bombDelayMs: 1000 }
+      );
+
+      jest.advanceTimersByTime(1000);
+
+      expect(onBroadcast).toHaveBeenCalledTimes(2);
+      expect(onBroadcast.mock.calls[0][0].event).toBe('BOMB_EXPLODED');
+      expect(onBroadcast.mock.calls[1][0]).toEqual({
+        event: 'BONUS_SPAWNED',
+        data: {
+          bonusId: 'bonus-1',
+          type: 'FIRE_UP',
+          x: 3,
+          y: 2
+        }
+      });
+
+      // Le joueur p1 se déplace de (2, 2) vers (3, 2) pour ramasser le bonus FIRE_UP
+      const moveRes = EventRouter.handleMessage(
+        JSON.stringify({
+          event: 'PLAYER_MOVE',
+          data: { playerId: 'p1', direction: 'RIGHT', x: 2, y: 2 }
+        }),
+        { onBroadcast }
+      );
+      expect(moveRes?.event).toBe('POSITION_UPDATED');
+      expect(onBroadcast).toHaveBeenCalledTimes(3);
+      expect(onBroadcast.mock.calls[2][0]).toEqual({
+        event: 'BONUS_COLLECTED',
+        data: {
+          bonusId: 'bonus-1',
+          playerId: 'p1',
+          type: 'FIRE_UP',
+          x: 3,
+          y: 2
+        }
+      });
+      expect(deterministicBonuses.getAt(3, 2)).toBeNull();
+
+      // La prochaine bombe de p1 sans radius explicite doit profiter de FIRE_UP (radius 3)
+      const nextBomb = EventRouter.handleMessage(
+        JSON.stringify({
+          event: 'PLACE_BOMB',
+          data: { playerId: 'p1', x: 3, y: 2 }
+        }),
+        { onBroadcast }
+      );
+      expect((nextBomb?.data as { radius: number }).radius).toBe(3);
     });
   });
 
