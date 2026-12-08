@@ -1,9 +1,47 @@
 // server/src/network/WebSocketServer.ts
 import { WebSocketServer as WSServer, WebSocket } from 'ws';
-import { EventRouter } from './EventRouter';
+import { EventRouter, ServerMessage } from './EventRouter';
+import { Grid } from '../engine/Grid';
+
+const DEFAULT_GRID_SIZE = 13;
+const DEFAULT_BOMB_DELAY_MS = 3000;
 
 export class WebSocketServer {
   private wss: WSServer | null = null;
+  private readonly grid: Grid;
+  private readonly bombDelayMs: number;
+
+  /**
+   * Crée une instance du serveur WebSocket avec sa grille de jeu et son délai d'explosion.
+   *
+   * @param grid Grille de jeu utilisée par le serveur (défaut : 13x13).
+   * @param bombDelayMs Délai avant explosion des bombes en ms (défaut : 3000).
+   */
+  constructor(
+    grid: Grid = new Grid(DEFAULT_GRID_SIZE, DEFAULT_GRID_SIZE),
+    bombDelayMs: number = DEFAULT_BOMB_DELAY_MS
+  ) {
+    this.grid = grid;
+    this.bombDelayMs = bombDelayMs;
+  }
+
+  /**
+   * Diffuse un message JSON à tous les clients WebSocket ouverts.
+   *
+   * @param message Message serveur à diffuser.
+   */
+  public broadcast(message: ServerMessage): void {
+    if (!this.wss) {
+      return;
+    }
+
+    const serialized = JSON.stringify(message);
+    this.wss.clients.forEach((client) => {
+      if (client.readyState === WebSocket.OPEN) {
+        client.send(serialized);
+      }
+    });
+  }
 
   public start(port: number): void {
     this.wss = new WSServer({ port });
@@ -16,10 +54,18 @@ export class WebSocketServer {
       ws.on('message', (rawMessage: string) => {
         console.log(`[WebSocket] Reçu : ${rawMessage}`);
 
-        const response = EventRouter.handleMessage(rawMessage.toString());
+        const response = EventRouter.handleMessage(rawMessage.toString(), {
+          grid: this.grid,
+          onBroadcast: (message) => this.broadcast(message),
+          bombDelayMs: this.bombDelayMs
+        });
 
         if (response) {
-          ws.send(JSON.stringify(response));
+          if (response.event === 'ERROR') {
+            ws.send(JSON.stringify(response));
+          } else {
+            this.broadcast(response);
+          }
         }
       });
 

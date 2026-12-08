@@ -1,9 +1,11 @@
 // server/src/network/WebSocket.integration.test.ts
 import WebSocket from "ws";
 import { server, wss } from "../../server";
+import { EventRouter } from "./EventRouter";
 
 describe("Intégration WebSockets : Communication Client-Serveur", () => {
-  let wsClient: WebSocket;
+  let wsClient: WebSocket | null = null;
+  let wsClient2: WebSocket | null = null;
   const TEST_PORT = 8085;
 
   beforeAll((done) => {
@@ -12,10 +14,38 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     });
   });
 
-  afterAll((done) => {
-    if (wsClient && wsClient.readyState === WebSocket.OPEN) {
-      wsClient.close();
+  beforeEach(() => {
+    EventRouter.reset();
+  });
+
+  afterEach((done) => {
+    const clients = [wsClient, wsClient2].filter(
+      (c): c is WebSocket => c !== null && c.readyState !== WebSocket.CLOSED
+    );
+    wsClient = null;
+    wsClient2 = null;
+
+    if (clients.length === 0) {
+      done();
+      return;
     }
+
+    let remaining = clients.length;
+    const onClosed = () => {
+      remaining -= 1;
+      if (remaining === 0) {
+        done();
+      }
+    };
+
+    for (const client of clients) {
+      client.once("close", onClosed);
+      client.close();
+    }
+  });
+
+  afterAll((done) => {
+    wss.clients.forEach((client) => client.terminate());
     wss.close(() => {
       server.close(() => {
         done();
@@ -31,11 +61,14 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
         event: "PLAYER_MOVE",
         data: { direction: "RIGHT", playerId: "p1", x: 0, y: 0 },
       };
-      wsClient.send(JSON.stringify(moveEvent));
+      wsClient?.send(JSON.stringify(moveEvent));
     });
 
     wsClient.on("message", (messageData) => {
-      const response = JSON.parse(messageData.toString());
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data: Record<string, unknown>;
+      };
 
       if (response.event === "POSITION_UPDATED") {
         expect(response.data).toBeDefined();
@@ -45,14 +78,14 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
   });
 
   it("devrait diffuser POSITION_UPDATED à un second client connecté (Broadcast)", (done) => {
-    const clientA = new WebSocket(`ws://localhost:${TEST_PORT}`);
-    const clientB = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
     let connectedCount = 0;
 
     const trySendMove = () => {
       connectedCount += 1;
       if (connectedCount === 2) {
-        clientA.send(
+        wsClient?.send(
           JSON.stringify({
             event: "PLAYER_MOVE",
             data: { direction: "DOWN", playerId: "p_broadcast", x: 0, y: 0 },
@@ -61,26 +94,99 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
       }
     };
 
-    clientA.on("open", trySendMove);
-    clientB.on("open", trySendMove);
-    clientA.on("error", done);
-    clientB.on("error", done);
+    wsClient.on("open", trySendMove);
+    wsClient2.on("open", trySendMove);
+    wsClient.on("error", done);
+    wsClient2.on("error", done);
 
-    clientB.on("message", (messageData) => {
-      const response = JSON.parse(messageData.toString());
+    wsClient2.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data?: { playerId?: string; direction?: string; y?: number };
+      };
       if (
         response.event === "POSITION_UPDATED" &&
         response.data?.playerId === "p_broadcast"
       ) {
-        try {
-          expect(response.data.direction).toBe("DOWN");
-          expect(response.data.y).toBe(1);
-          done();
-        } finally {
-          clientA.close();
-          clientB.close();
-        }
+        expect(response.data.direction).toBe("DOWN");
+        expect(response.data.y).toBe(1);
+        done();
       }
+    });
+  });
+
+  it("devrait diffuser BOMB_PLACED puis BOMB_EXPLODED à tous les clients après PLACE_BOMB", (done) => {
+    const layout = EventRouter.getGrid().getLayout();
+    layout[2][2] = 0;
+    layout[2][3] = 2;
+
+    wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
+    let openCount = 0;
+    let receivedPlaced = false;
+    let receivedExplodedClient1 = false;
+    let receivedExplodedClient2 = false;
+
+    const checkDone = () => {
+      if (receivedPlaced && receivedExplodedClient1 && receivedExplodedClient2) {
+        expect(EventRouter.getGrid().getLayout()[2][3]).toBe(0);
+        done();
+      }
+    };
+
+    const onOpen = () => {
+      openCount += 1;
+      if (openCount === 2) {
+        wsClient?.send(
+          JSON.stringify({
+            event: "PLACE_BOMB",
+            data: { playerId: "p1", x: 2, y: 2, radius: 1 },
+          })
+        );
+      }
+    };
+
+    wsClient.on("open", onOpen);
+    wsClient2.on("open", onOpen);
+
+    wsClient.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as { event: string };
+      if (response.event === "BOMB_PLACED") {
+        receivedPlaced = true;
+      } else if (response.event === "BOMB_EXPLODED") {
+        receivedExplodedClient1 = true;
+      }
+      checkDone();
+    });
+
+    wsClient2.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data: { destroyedCrates?: Array<{ x: number; y: number }> };
+      };
+      if (response.event === "BOMB_EXPLODED") {
+        expect(response.data.destroyedCrates).toContainEqual({ x: 3, y: 2 });
+        receivedExplodedClient2 = true;
+      }
+      checkDone();
+    });
+  }, 10000);
+
+  it("devrait renvoyer ERROR en cas de message JSON invalide", (done) => {
+    wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
+
+    wsClient.on("open", () => {
+      wsClient?.send("invalide");
+    });
+
+    wsClient.on("message", (messageData) => {
+      const response = JSON.parse(messageData.toString()) as {
+        event: string;
+        data: { code: string };
+      };
+      expect(response.event).toBe("ERROR");
+      expect(response.data.code).toBe("INVALID_JSON");
+      done();
     });
   });
 });
