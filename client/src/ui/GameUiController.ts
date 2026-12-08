@@ -539,8 +539,7 @@ export class GameUiController {
       return;
     }
     card.classList.remove("is-active");
-    void card.offsetWidth;
-    card.classList.add("is-active");
+    window.requestAnimationFrame(() => card.classList.add("is-active"));
     window.setTimeout(() => card.classList.remove("is-active"), 700);
   }
 
