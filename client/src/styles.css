@@ -470,8 +470,7 @@ body {
 
 .hud-left,
 .hud-right,
-.hud-players,
-.hud-stats {
+.hud-players {
   display: flex;
   align-items: center;
   gap: 10px;
@@ -525,19 +524,6 @@ body {
   text-decoration: line-through;
 }
 
-.hud-stats {
-  padding: 4px 10px;
-  border-radius: 8px;
-  background: rgb(255 255 255 / 6%);
-  font-size: 13px;
-}
-
-.hud-stat {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
 .hud-boost-icon {
   display: inline-block;
   width: 20px;
@@ -561,8 +547,8 @@ body {
   background-position: 66.6667% 0;
 }
 
-.hud-stat strong {
-  color: #c1e16b;
+.hud-icon-skull {
+  background-position: 100% 0;
 }
 
 .hud-controls-hint {
@@ -589,12 +575,163 @@ body {
 
 #game-board {
   display: flex;
-  flex: 1;
   min-height: 0;
-  width: 100%;
+  flex: 1;
   overflow: hidden;
   align-items: center;
   justify-content: center;
+}
+
+.game-arena-layout {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  background: #0d1620;
+}
+
+.bonus-panel {
+  display: flex;
+  width: clamp(190px, 16vw, 230px);
+  flex: 0 0 clamp(190px, 16vw, 230px);
+  flex-direction: column;
+  gap: 10px;
+  padding: 20px 14px;
+  border-left: 1px solid rgb(255 255 255 / 10%);
+  background:
+    linear-gradient(180deg, rgb(193 225 107 / 5%), transparent 28%),
+    #131c28;
+  box-shadow: -18px 0 40px rgb(0 0 0 / 20%);
+}
+
+.bonus-panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  color: #f5f4ed;
+  font-size: 16px;
+  font-weight: 800;
+}
+
+.bonus-panel-heading small {
+  color: #c1e16b;
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+
+.bonus-instruction {
+  margin: 0 0 4px;
+  color: #adb5c2;
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.bonus-inventory {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 8px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.bonus-inventory-empty {
+  margin: 0;
+  padding: 16px 10px;
+  border: 1px dashed rgb(255 255 255 / 16%);
+  border-radius: 10px;
+  color: #8993a2;
+  font-size: 11px;
+  text-align: center;
+}
+
+.bonus-card {
+  display: grid;
+  grid-template-columns: 28px 38px minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  min-height: 60px;
+  padding: 8px;
+  border: 1px solid rgb(255 255 255 / 10%);
+  border-radius: 12px;
+  background: rgb(255 255 255 / 6%);
+  box-shadow: 0 8px 20px rgb(0 0 0 / 18%);
+  transition: border-color 160ms ease, transform 160ms ease, background 160ms ease;
+}
+
+.bonus-card.is-active {
+  border-color: rgb(193 225 107 / 70%);
+  background: rgb(193 225 107 / 12%);
+  transform: translateX(-4px);
+}
+
+.bonus-card-icon {
+  width: 38px;
+  height: 38px;
+  border: 1px solid rgb(255 255 255 / 12%);
+  border-radius: 9px;
+  background-color: #263445;
+  box-shadow: inset 0 0 18px rgb(255 255 255 / 8%);
+}
+
+.bonus-card-key {
+  display: grid;
+  width: 27px;
+  height: 30px;
+  place-items: center;
+  border: 1px solid rgb(193 225 107 / 55%);
+  border-bottom-width: 3px;
+  border-radius: 6px;
+  background: #27351f;
+  color: #d7f293;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 900;
+}
+
+.bonus-card-copy {
+  min-width: 0;
+  color: #f5f4ed;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.bonus-card-bomb_up .bonus-card-icon {
+  background-color: #49351f;
+}
+
+.bonus-card-fire_up .bonus-card-icon {
+  background-color: #4a2c25;
+}
+
+.bonus-card-speed_up .bonus-card-icon {
+  background-color: #203d3d;
+}
+
+.bonus-card-skull .bonus-card-icon {
+  background-color: #382944;
+}
+
+.bonus-active-stats {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  padding-top: 9px;
+  border-top: 1px solid rgb(255 255 255 / 10%);
+  color: #aab3c0;
+  font-size: 9px;
+  text-align: center;
+}
+
+.bonus-active-stats strong {
+  display: block;
+  margin-top: 3px;
+  color: #c1e16b;
+  font-size: 13px;
 }
 
 canvas {
@@ -664,6 +801,47 @@ canvas {
 
   .title-character {
     width: clamp(72px, 20vw, 110px);
+  }
+
+  .game-arena-layout {
+    flex-direction: column;
+  }
+
+  .bonus-panel {
+    width: 100%;
+    height: 150px;
+    flex: 0 0 150px;
+    gap: 5px;
+    padding: 8px 10px;
+    border-top: 1px solid rgb(255 255 255 / 10%);
+    border-left: 0;
+  }
+
+  .bonus-instruction {
+    display: none;
+  }
+
+  .bonus-panel-heading {
+    font-size: 13px;
+  }
+
+  .bonus-inventory {
+    flex-direction: row;
+    align-items: stretch;
+    overflow-x: auto;
+    overflow-y: hidden;
+  }
+
+  .bonus-card {
+    min-width: 150px;
+    grid-template-columns: 26px 34px minmax(0, 1fr);
+    min-height: 54px;
+    padding: 6px;
+  }
+
+  .bonus-card-icon {
+    width: 34px;
+    height: 34px;
   }
 }
 

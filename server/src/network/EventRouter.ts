@@ -45,6 +45,7 @@ interface SpawnPoint {
 const GRID_SIZE = DEFAULT_GRID_SIZE;
 const MIN_PLAYERS = 2;
 const MAX_PLAYERS = 4;
+const MAX_BONUS_SLOTS = 9;
 const DEFAULT_BOMB_DELAY_MS = 3000;
 const DEFAULT_BOMB_RADIUS = 2;
 
@@ -67,6 +68,8 @@ export class EventRouter {
   private static lobbyId = 'default_room';
   private static gameStatus: 'waiting' | 'playing' | 'finished' = 'waiting';
   private static bombSequence = 0;
+  private static readonly activeBombs: Map<string, Bomb> = new Map();
+  private static readonly bonusInventories: Map<string, BonusItem['type'][]> = new Map();
 
   /**
    * Injecte une grille personnalisée (utile pour les tests unitaires et d'intégration).
@@ -117,6 +120,8 @@ export class EventRouter {
     this.lobbyId = 'default_room';
     this.gameStatus = 'waiting';
     this.bombSequence = 0;
+    this.activeBombs.clear();
+    this.bonusInventories.clear();
   }
 
   /**
@@ -146,6 +151,8 @@ export class EventRouter {
           return this.handlePlayerMove(data, options);
         case 'PLACE_BOMB':
           return this.handlePlaceBomb(data, options);
+        case 'USE_BONUS':
+          return this.handleUseBonus(data);
         default:
           return {
             event: 'ERROR',
@@ -286,6 +293,8 @@ export class EventRouter {
 
     this.grid = new Grid(GRID_SIZE, GRID_SIZE);
     this.bonusManager.clear();
+    this.activeBombs.clear();
+    this.bonusInventories.clear();
     this.gameStatus = 'playing';
 
     let index = 0;
@@ -388,7 +397,7 @@ export class EventRouter {
   }
 
   /**
-   * Vérifie si un bonus est présent sur la case du joueur, applique son effet et diffuse BONUS_COLLECTED.
+   * Range le bonus ramassé dans l'inventaire du joueur sans appliquer son effet.
    */
   private static handleBonusPickup(
     playerId: string,
@@ -396,22 +405,81 @@ export class EventRouter {
     options: HandleMessageOptions
   ): void {
     const manager = options.bonusManager ?? this.bonusManager;
+    const inventory = this.bonusInventories.get(playerId) ?? [];
+    if (inventory.length >= MAX_BONUS_SLOTS) {
+      return;
+    }
+
+    const available = manager.getAt(player.x, player.y);
+    if (!available) {
+      return;
+    }
     const collected = manager.collectAt(player.x, player.y);
     if (!collected) {
       return;
     }
 
-    player.applyBonus(collected.type);
+    inventory.push(collected.type);
+    this.bonusInventories.set(playerId, inventory);
     options.onBroadcast?.({
       event: 'BONUS_COLLECTED',
       data: {
         bonusId: collected.bonusId,
         playerId,
         type: collected.type,
+        slot: inventory.length,
         x: collected.x,
         y: collected.y
       }
     });
+  }
+
+  /**
+   * Consomme le bonus demandé et applique son effet au joueur propriétaire.
+   */
+  private static handleUseBonus(data: Record<string, unknown>): ServerMessage {
+    const playerId = this.readString(data.playerId, 'unknown');
+    const slot = this.readNumber(data.slot, 0);
+    const inventory = this.bonusInventories.get(playerId);
+    const player = this.players.get(playerId);
+
+    if (
+      !player ||
+      !inventory ||
+      !Number.isInteger(slot) ||
+      slot < 1 ||
+      slot > inventory.length
+    ) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'BONUS_NOT_AVAILABLE',
+          message: 'Aucun bonus disponible sur cette touche.',
+          playerId,
+          slot
+        }
+      };
+    }
+
+    const type = inventory[slot - 1];
+    if (!type) {
+      return {
+        event: 'ERROR',
+        data: {
+          code: 'BONUS_NOT_AVAILABLE',
+          message: 'Aucun bonus disponible sur cette touche.',
+          playerId,
+          slot
+        }
+      };
+    }
+    inventory.splice(slot - 1, 1);
+    player.applyBonus(type);
+
+    return {
+      event: 'BONUS_ACTIVATED',
+      data: { playerId, slot, type }
+    };
   }
 
   /**
@@ -427,17 +495,37 @@ export class EventRouter {
       return blocked;
     }
 
-    const x = this.readNumber(data.x, 0);
-    const y = this.readNumber(data.y, 0);
     const player = this.players.get(playerId);
+    const x = this.readNumber(data.x, player?.x ?? 0);
+    const y = this.readNumber(data.y, player?.y ?? 0);
     const defaultRadius = player ? player.bombRadius : DEFAULT_BOMB_RADIUS;
     const radius = this.readNumber(data.radius, defaultRadius);
     const grid = options.grid ?? this.grid;
     const delayMs = options.bombDelayMs ?? DEFAULT_BOMB_DELAY_MS;
 
+    if (player) {
+      let activeCount = 0;
+      for (const activeBomb of this.activeBombs.values()) {
+        if (activeBomb.ownerId === playerId) {
+          activeCount += 1;
+        }
+      }
+      if (activeCount >= player.maxBombs) {
+        return {
+          event: 'ERROR',
+          data: {
+            code: 'BOMB_LIMIT_REACHED',
+            message: `Limite de ${player.maxBombs} bombe(s) active(s) atteinte.`,
+            playerId
+          }
+        };
+      }
+    }
+
     this.bombSequence += 1;
     const bombId = `bomb-${this.bombSequence}`;
     const bomb = new Bomb(x, y, playerId, radius);
+    this.activeBombs.set(bombId, bomb);
 
     bomb.startTimer(delayMs, () => {
       this.handleExplosion(bombId, bomb, grid, options);
@@ -464,6 +552,7 @@ export class EventRouter {
     grid: Grid,
     options: HandleMessageOptions
   ): void {
+    this.activeBombs.delete(bombId);
     const results: ExplosionTileResult[] = bomb.explode(grid);
     const affectedTiles = results.map(({ x, y }) => ({ x, y }));
     const destroyedCrates = results

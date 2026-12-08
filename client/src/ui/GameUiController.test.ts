@@ -37,6 +37,7 @@ function buildDomFixture(): void {
         <button id="quit-game-btn" type="button">← Retour</button>
         <span id="hud-network-status"></span>
         <div id="hud-players"></div>
+        <div id="bonus-inventory"></div>
         <strong id="hud-stat-bombs">1</strong>
         <strong id="hud-stat-flame">2</strong>
         <strong id="hud-stat-speed">1</strong>
@@ -227,9 +228,32 @@ describe("GameUiController", () => {
       type: "BOMB_UP",
     });
 
+    expect(document.querySelector("#hud-stat-bombs")?.textContent).toBe("1");
+    expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("2");
+    expect(document.querySelector("#hud-stat-speed")?.textContent).toBe("1");
+    expect(document.querySelectorAll(".bonus-card")).toHaveLength(3);
+    expect(document.querySelectorAll(".bonus-card-key")[1].textContent).toBe("2");
+
+    eventBus.emit("bonus:activated", {
+      playerId: "p1",
+      slot: 1,
+      type: "BOMB_UP",
+    });
+    eventBus.emit("bonus:activated", {
+      playerId: "p1",
+      slot: 1,
+      type: "FIRE_UP",
+    });
+    eventBus.emit("bonus:activated", {
+      playerId: "p1",
+      slot: 1,
+      type: "SPEED_UP",
+    });
+
     expect(document.querySelector("#hud-stat-bombs")?.textContent).toBe("2");
     expect(document.querySelector("#hud-stat-flame")?.textContent).toBe("3");
     expect(document.querySelector("#hud-stat-speed")?.textContent).toBe("2");
+    expect(document.querySelectorAll(".bonus-card")).toHaveLength(0);
 
     // Statut réseau & élimination
     eventBus.emit("network:status", "connected");

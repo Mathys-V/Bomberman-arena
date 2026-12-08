@@ -76,6 +76,41 @@ describe("InputManager", () => {
     });
   });
 
+  it("utilise le bonus du slot correspondant à la touche chiffre", () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit1" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Numpad3" }));
+    window.dispatchEvent(
+      new KeyboardEvent("keydown", { code: "Digit2", repeat: true }),
+    );
+
+    expect(mockCallback).toHaveBeenNthCalledWith(1, {
+      type: "USE_BONUS",
+      payload: { slot: 1 },
+    });
+    expect(mockCallback).toHaveBeenNthCalledWith(2, {
+      type: "USE_BONUS",
+      payload: { slot: 3 },
+    });
+    expect(mockCallback).toHaveBeenCalledTimes(2);
+  });
+
+  it("n'envoie pas de demande pour une touche sans bonus", () => {
+    const guardedCallback = jest.fn();
+    const manager = new InputManager(guardedCallback, {
+      canUseBonus: (slot) => slot === 2,
+    });
+
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit1" }));
+    window.dispatchEvent(new KeyboardEvent("keydown", { code: "Digit2" }));
+
+    expect(guardedCallback).toHaveBeenCalledTimes(1);
+    expect(guardedCallback).toHaveBeenCalledWith({
+      type: "USE_BONUS",
+      payload: { slot: 2 },
+    });
+    manager.destroy();
+  });
+
   it("ne devrait rien émettre pour une touche non assignée", () => {
     mockCallback.mockClear();
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyQ" }));

@@ -17,7 +17,8 @@ export type ActionType =
   | "JOIN_LOBBY"
   | "PLAYER_READY"
   | "START_GAME"
-  | "SET_BOT_COUNT";
+  | "SET_BOT_COUNT"
+  | "USE_BONUS";
 
 /**
  * Types de bonus / power-ups disponibles dans l'arène.
@@ -88,8 +89,18 @@ export interface BonusCollectedEvent {
   readonly bonusId: string;
   readonly playerId: string;
   readonly type: BonusType;
+  readonly slot?: number;
   readonly x?: number;
   readonly y?: number;
+}
+
+/**
+ * Données décrivant l'activation d'un bonus de l'inventaire d'un joueur.
+ */
+export interface BonusActivatedEvent {
+  readonly playerId: string;
+  readonly slot: number;
+  readonly type: BonusType;
 }
 
 /**
@@ -148,6 +159,7 @@ export interface GameMessage {
     readonly playerName?: string;
     readonly ready?: boolean;
     readonly botCount?: number;
+    readonly slot?: number;
   };
   readonly event?: ActionType;
   readonly data?: {
@@ -157,6 +169,7 @@ export interface GameMessage {
     readonly playerId?: string;
     readonly ready?: boolean;
     readonly botCount?: number;
+    readonly slot?: number;
     readonly x?: number;
     readonly y?: number;
   };
@@ -512,8 +525,40 @@ export function parseBonusCollected(raw: unknown): BonusCollectedEvent | null {
     bonusId: readNonEmptyString(content.bonusId, "bonus"),
     playerId: content.playerId,
     type: content.type,
+    ...(typeof content.slot === "number" &&
+    Number.isInteger(content.slot) &&
+    content.slot > 0
+      ? { slot: content.slot }
+      : {}),
     x: typeof content.x === "number" ? content.x : undefined,
     y: typeof content.y === "number" ? content.y : undefined,
+  };
+}
+
+/**
+ * Analyse l'activation d'un bonus d'inventaire (`BONUS_ACTIVATED`).
+ */
+export function parseBonusActivated(raw: unknown): BonusActivatedEvent | null {
+  const envelope = extractEnvelope(raw);
+  if (envelope?.eventName !== "BONUS_ACTIVATED") {
+    return null;
+  }
+
+  const { content } = envelope;
+  if (
+    !isBonusType(content.type) ||
+    typeof content.playerId !== "string" ||
+    typeof content.slot !== "number" ||
+    !Number.isInteger(content.slot) ||
+    content.slot < 1
+  ) {
+    return null;
+  }
+
+  return {
+    playerId: content.playerId,
+    slot: content.slot,
+    type: content.type,
   };
 }
 

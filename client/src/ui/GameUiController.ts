@@ -1,7 +1,9 @@
 import { PLAYER_SLOTS, normalizePlayerId } from "../core/ArenaConfig";
 import { EventBus } from "../core/EventBus";
 import {
+  BonusActivatedEvent,
   BonusCollectedEvent,
+  BonusType,
   GameOverEvent,
   LobbyPlayerInfo,
   LobbyUpdateEvent,
@@ -25,6 +27,11 @@ export interface UiActions {
   readonly onReturnToMenu: () => void;
 }
 
+interface HudBonusItem {
+  readonly bonusId: string;
+  readonly type: BonusType;
+}
+
 interface HudPlayerState {
   readonly id: string;
   readonly name: string;
@@ -41,6 +48,7 @@ export class GameUiController {
   private readonly doc: Document;
   private readonly unsubscribers: Array<() => void>;
   private readonly hudPlayers: Map<string, HudPlayerState>;
+  private readonly bonusInventory: HudBonusItem[];
 
   private homeScreen: HTMLElement | null = null;
   private lobbyScreen: HTMLElement | null = null;
@@ -69,6 +77,7 @@ export class GameUiController {
   private hudBombsStat: HTMLElement | null = null;
   private hudFlameStat: HTMLElement | null = null;
   private hudSpeedStat: HTMLElement | null = null;
+  private bonusInventoryContainer: HTMLElement | null = null;
   private quitGameBtn: HTMLButtonElement | null = null;
 
   private gameOverTitle: HTMLElement | null = null;
@@ -109,6 +118,7 @@ export class GameUiController {
     this.doc = doc;
     this.unsubscribers = [];
     this.hudPlayers = new Map();
+    this.bonusInventory = [];
   }
 
   /**
@@ -130,6 +140,10 @@ export class GameUiController {
    */
   public getBotCount(): number {
     return this.botCount;
+  }
+
+  public hasBonusAtSlot(slot: number): boolean {
+    return Number.isInteger(slot) && slot >= 1 && slot <= this.bonusInventory.length;
   }
 
   /**
@@ -182,6 +196,7 @@ export class GameUiController {
     this.hudBombsStat = this.doc.querySelector("#hud-stat-bombs");
     this.hudFlameStat = this.doc.querySelector("#hud-stat-flame");
     this.hudSpeedStat = this.doc.querySelector("#hud-stat-speed");
+    this.bonusInventoryContainer = this.doc.querySelector("#bonus-inventory");
     this.quitGameBtn = this.doc.querySelector("#quit-game-btn");
 
     this.gameOverTitle = this.doc.querySelector("#game-over-title");
@@ -264,6 +279,9 @@ export class GameUiController {
       }),
       this.eventBus.on("bonus:collected", (event) => {
         this.handleBonusCollected(event);
+      }),
+      this.eventBus.on("bonus:activated", (event) => {
+        this.handleBonusActivated(event);
       }),
       this.eventBus.on("player:eliminated", (event) => {
         this.handlePlayerEliminated(event);
@@ -479,15 +497,100 @@ export class GameUiController {
       return;
     }
 
+    if (this.bonusInventory.some((item) => item.bonusId === event.bonusId)) {
+      return;
+    }
+
+    const slot = event.slot ?? this.bonusInventory.length + 1;
+    this.bonusInventory.splice(slot - 1, 0, {
+      bonusId: event.bonusId,
+      type: event.type,
+    });
+    this.renderBonusInventory();
+    this.pulseBonusCard(slot);
+  }
+
+  private handleBonusActivated(event: BonusActivatedEvent): void {
+    if (normalizePlayerId(event.playerId) !== this.localPlayerId) {
+      return;
+    }
+
+    this.bonusInventory.splice(event.slot - 1, 1);
+    this.renderBonusInventory();
+
     if (event.type === "BOMB_UP") {
       this.bombsCount += 1;
     } else if (event.type === "FIRE_UP") {
       this.flameRange = Math.min(this.flameRange + 1, 5);
     } else if (event.type === "SPEED_UP") {
-      this.speedLevel += 1;
+      this.speedLevel = Math.min(this.speedLevel + 1, 3);
+    } else if (event.type === "SKULL") {
+      this.flameRange = Math.max(this.flameRange - 1, 1);
     }
 
     this.renderStats();
+  }
+
+  private pulseBonusCard(slot: number): void {
+    const card = this.bonusInventoryContainer?.querySelector<HTMLElement>(
+      `[data-slot="${slot}"]`,
+    );
+    if (!card) {
+      return;
+    }
+    card.classList.remove("is-active");
+    void card.offsetWidth;
+    card.classList.add("is-active");
+    window.setTimeout(() => card.classList.remove("is-active"), 700);
+  }
+
+  private renderBonusInventory(): void {
+    if (!this.bonusInventoryContainer) {
+      return;
+    }
+
+    this.bonusInventoryContainer.replaceChildren();
+    if (this.bonusInventory.length === 0) {
+      const empty = this.doc.createElement("p");
+      empty.className = "bonus-inventory-empty";
+      empty.textContent = "Aucun bonus ramassé";
+      this.bonusInventoryContainer.appendChild(empty);
+      return;
+    }
+
+    const bonusLabels: Record<BonusType, { label: string; icon: string }> = {
+      BOMB_UP: { label: "Bombe supplémentaire", icon: "hud-icon-bomb" },
+      FIRE_UP: { label: "Portée de flamme", icon: "hud-icon-fire" },
+      SPEED_UP: { label: "Vitesse", icon: "hud-icon-speed" },
+      SKULL: { label: "Malus crâne", icon: "hud-icon-skull" },
+    };
+
+    this.bonusInventory.forEach((bonus, index) => {
+      const slot = index + 1;
+      const details = bonusLabels[bonus.type];
+      const card = this.doc.createElement("div");
+      card.className = `bonus-card bonus-card-${bonus.type.toLowerCase()}`;
+      card.dataset.slot = String(slot);
+      card.setAttribute(
+        "aria-label",
+        `${details.label}, touche ${slot} pour activer`,
+      );
+
+      const key = this.doc.createElement("kbd");
+      key.className = "bonus-card-key";
+      key.textContent = String(slot);
+
+      const icon = this.doc.createElement("span");
+      icon.className = `bonus-card-icon hud-boost-icon ${details.icon}`;
+      icon.setAttribute("aria-hidden", "true");
+
+      const copy = this.doc.createElement("span");
+      copy.className = "bonus-card-copy";
+      copy.textContent = details.label;
+
+      card.append(key, icon, copy);
+      this.bonusInventoryContainer?.appendChild(card);
+    });
   }
 
   private handlePlayerEliminated(event: PlayerEliminatedEvent): void {
@@ -503,6 +606,8 @@ export class GameUiController {
     this.bombsCount = 1;
     this.flameRange = 2;
     this.speedLevel = 1;
+    this.bonusInventory.length = 0;
+    this.renderBonusInventory();
     this.renderStats();
   }
 

@@ -200,7 +200,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     });
   });
 
-  it("devrait diffuser BONUS_COLLECTED à tous les clients lorsqu'un joueur ramasse un bonus", (done) => {
+  it("devrait diffuser BONUS_COLLECTED avec son slot d'inventaire", (done) => {
     const layout = EventRouter.getGrid().getLayout();
     layout[0][0] = 0;
     layout[0][1] = 0;
@@ -209,6 +209,7 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     wsClient = new WebSocket(`ws://localhost:${TEST_PORT}`);
     wsClient2 = new WebSocket(`ws://localhost:${TEST_PORT}`);
     let openCount = 0;
+    let activationRequested = false;
 
     const onOpen = () => {
       openCount += 1;
@@ -228,15 +229,29 @@ describe("Intégration WebSockets : Communication Client-Serveur", () => {
     wsClient2.on("message", (messageData) => {
       const response = JSON.parse(messageData.toString()) as {
         event: string;
-        data?: { bonusId?: string; playerId?: string; type?: string; x?: number; y?: number };
+        data?: { bonusId?: string; playerId?: string; type?: string; slot?: number; x?: number; y?: number };
       };
-      if (response.event === "BONUS_COLLECTED") {
+      if (response.event === "BONUS_COLLECTED" && !activationRequested) {
         expect(response.data).toEqual({
           bonusId: "bonus-1",
           playerId: "p_bonus",
           type: "SPEED_UP",
+          slot: 1,
           x: 1,
           y: 0,
+        });
+        activationRequested = true;
+        wsClient?.send(
+          JSON.stringify({
+            event: "USE_BONUS",
+            data: { playerId: "p_bonus", slot: 1 },
+          })
+        );
+      } else if (response.event === "BONUS_ACTIVATED") {
+        expect(response.data).toEqual({
+          playerId: "p_bonus",
+          slot: 1,
+          type: "SPEED_UP",
         });
         done();
       }

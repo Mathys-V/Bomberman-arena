@@ -5,6 +5,7 @@ import {
   parseBombExploded,
   parseBombPlaced,
   parseBonusCollected,
+  parseBonusActivated,
   parseBonusSpawned,
   parseGameOver,
   parseGameStarted,
@@ -350,6 +351,21 @@ describe("game types & validators", () => {
       });
       expect(
         parseBonusCollected({ event: "BONUS_COLLECTED", data: { type: "BOMB_UP" } }),
+      ).toBeNull();
+    });
+
+    it("analyse BONUS_ACTIVATED avec le slot consommé", () => {
+      expect(
+        parseBonusActivated({
+          event: "BONUS_ACTIVATED",
+          data: { playerId: "p1", slot: 2, type: "SPEED_UP" },
+        }),
+      ).toEqual({ playerId: "p1", slot: 2, type: "SPEED_UP" });
+      expect(
+        parseBonusActivated({
+          event: "BONUS_ACTIVATED",
+          data: { playerId: "p1", slot: 0, type: "SPEED_UP" },
+        }),
       ).toBeNull();
     });
   });
