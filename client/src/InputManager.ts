@@ -5,7 +5,7 @@ import { ActionType, Direction } from "./types/game";
  */
 export interface GameMessage {
   type: ActionType;
-  payload: { direction?: Direction };
+  payload: { direction?: Direction; slot?: number };
 }
 
 /**
@@ -16,6 +16,7 @@ export interface InputManagerOptions {
   readonly stepIntervalMs?: number;
   readonly continuousHold?: boolean;
   readonly startEnabled?: boolean;
+  readonly canUseBonus?: (slot: number) => boolean;
 }
 
 const MOVE_CODE_SET = new Set([
@@ -41,6 +42,7 @@ export class InputManager {
   private readonly blurHandler: () => void;
   private readonly visibilityHandler: () => void;
   private readonly continuousHold: boolean;
+  private readonly canUseBonus?: (slot: number) => boolean;
   private readonly heldMoveCodes: string[];
   private stepIntervalMs: number;
   private enabled: boolean;
@@ -61,6 +63,7 @@ export class InputManager {
     this.onMessageGenerated = onMessageGenerated;
     this.stepIntervalMs = options.stepIntervalMs ?? options.moveCooldownMs ?? 0;
     this.continuousHold = options.continuousHold ?? false;
+    this.canUseBonus = options.canUseBonus;
     this.enabled = options.startEnabled ?? true;
     this.heldMoveCodes = [];
     this.lastMoveTimestamp = 0;
@@ -185,6 +188,14 @@ export class InputManager {
   }
 
   private mapCodeToMessage(code: string): GameMessage | null {
+    const digitMatch = /^(?:Digit|Numpad)([1-9])$/.exec(code);
+    if (digitMatch) {
+      return {
+        type: "USE_BONUS",
+        payload: { slot: Number(digitMatch[1]) },
+      };
+    }
+
     switch (code) {
       case "ArrowUp":
       case "KeyW":
@@ -232,13 +243,27 @@ export class InputManager {
     if (
       ["Space", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(
         event.code,
-      )
+      ) ||
+      /^Numpad[1-9]$/.test(event.code) ||
+      /^Digit[1-9]$/.test(event.code)
     ) {
       event.preventDefault();
     }
 
     if (message.type === "PLACE_BOMB") {
       if (!event.repeat) {
+        this.onMessageGenerated(message);
+      }
+      return;
+    }
+
+    if (message.type === "USE_BONUS") {
+      const slot = message.payload.slot;
+      if (
+        !event.repeat &&
+        slot !== undefined &&
+        (!this.canUseBonus || this.canUseBonus(slot))
+      ) {
         this.onMessageGenerated(message);
       }
       return;

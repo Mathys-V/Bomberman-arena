@@ -29,6 +29,7 @@ const BONUS_ROTATION: readonly BonusType[] = [
   "FIRE_UP",
   "SPEED_UP",
 ];
+const MAX_BONUS_SLOTS = 9;
 
 interface BotPreset {
   readonly id: string;
@@ -91,6 +92,7 @@ interface BotAgent {
   alive: boolean;
   maxBombs: number;
   bombRadius: number;
+  speed: number;
 }
 
 /**
@@ -103,6 +105,7 @@ export class MockNetworkManager implements INetworkManager {
   private readonly bombTimers: Set<ReturnType<typeof setTimeout>>;
   private readonly activeBombs: Map<string, ActiveBomb>;
   private readonly activeBonuses: Map<string, SpawnedBonus>;
+  private readonly p1BonusInventory: BonusType[];
   private readonly mutableMap: string[][] | null;
   private readonly bombDelayMs: number;
   private readonly baseBombRadius: number;
@@ -143,6 +146,7 @@ export class MockNetworkManager implements INetworkManager {
     this.bombTimers = new Set();
     this.activeBombs = new Map();
     this.activeBonuses = new Map();
+    this.p1BonusInventory = [];
     this.mutableMap = mapLayout ? mapLayout.map((row) => row.split("")) : null;
     this.bombDelayMs = bombDelayMs;
     this.baseBombRadius = bombRadius;
@@ -179,6 +183,7 @@ export class MockNetworkManager implements INetworkManager {
         alive: true,
         maxBombs: 1,
         bombRadius: this.baseBombRadius,
+        speed: 1,
       });
     }
     return result;
@@ -258,6 +263,11 @@ export class MockNetworkManager implements INetworkManager {
       }
       case "PLACE_BOMB":
         this.handlePlaceBomb("p1", this.p1X, this.p1Y, this.p1BombRadius);
+        break;
+      case "USE_BONUS":
+        if (typeof payload?.slot === "number") {
+          this.activateBonus(payload.slot);
+        }
         break;
       case "JOIN_LOBBY":
         this.handleJoinLobby(payload);
@@ -534,7 +544,7 @@ export class MockNetworkManager implements INetworkManager {
   }
 
   /**
-   * Vérifie si un joueur ou bot marche sur un bonus actif et applique son effet.
+   * Range le bonus du joueur dans son inventaire; les bots l'utilisent immédiatement.
    */
   private checkBonusPickup(playerId: string, x: number, y: number): void {
     const key = `${x},${y}`;
@@ -543,8 +553,21 @@ export class MockNetworkManager implements INetworkManager {
       return;
     }
 
+    if (
+      playerId === "p1" &&
+      this.p1BonusInventory.length >= MAX_BONUS_SLOTS
+    ) {
+      return;
+    }
+
     this.activeBonuses.delete(key);
-    this.applyBonusEffect(playerId, bonus.type);
+    let slot: number | undefined;
+    if (playerId === "p1") {
+      this.p1BonusInventory.push(bonus.type);
+      slot = this.p1BonusInventory.length;
+    } else {
+      this.applyBonusEffect(playerId, bonus.type);
+    }
 
     this.broadcast({
       event: "BONUS_COLLECTED",
@@ -552,18 +575,42 @@ export class MockNetworkManager implements INetworkManager {
         bonusId: bonus.bonusId,
         playerId,
         type: bonus.type,
+        slot,
         x,
         y,
       },
     });
   }
 
+  private activateBonus(slot: number): void {
+    if (
+      !Number.isInteger(slot) ||
+      slot < 1 ||
+      slot > this.p1BonusInventory.length
+    ) {
+      return;
+    }
+
+    const type = this.p1BonusInventory[slot - 1];
+    if (!type) {
+      return;
+    }
+    this.p1BonusInventory.splice(slot - 1, 1);
+    this.applyBonusEffect("p1", type);
+    this.broadcast({
+      event: "BONUS_ACTIVATED",
+      data: { playerId: "p1", slot, type },
+    });
+  }
+
   private applyBonusEffect(playerId: string, type: BonusType): void {
     if (playerId === "p1") {
       if (type === "BOMB_UP") {
-        this.p1MaxBombs += 1;
+        this.p1MaxBombs = Math.min(this.p1MaxBombs + 1, 5);
       } else if (type === "FIRE_UP") {
         this.p1BombRadius = Math.min(this.p1BombRadius + 1, 5);
+      } else if (type === "SKULL") {
+        this.p1BombRadius = Math.max(this.p1BombRadius - 1, 1);
       }
       return;
     }
@@ -573,9 +620,13 @@ export class MockNetworkManager implements INetworkManager {
       return;
     }
     if (type === "BOMB_UP") {
-      bot.maxBombs += 1;
+      bot.maxBombs = Math.min(bot.maxBombs + 1, 5);
     } else if (type === "FIRE_UP") {
       bot.bombRadius = Math.min(bot.bombRadius + 1, 5);
+    } else if (type === "SPEED_UP") {
+      bot.speed = Math.min(bot.speed + 1, 3);
+    } else if (type === "SKULL") {
+      bot.bombRadius = Math.max(bot.bombRadius - 1, 1);
     }
   }
 
@@ -717,6 +768,7 @@ export class MockNetworkManager implements INetworkManager {
     this.clearBombTimers();
     this.activeBombs.clear();
     this.activeBonuses.clear();
+    this.p1BonusInventory.length = 0;
     this.gameFinished = false;
     this.p1Alive = true;
     this.p1MaxBombs = 1;
@@ -930,6 +982,7 @@ export class MockNetworkManager implements INetworkManager {
     this.clearBombTimers();
     this.activeBombs.clear();
     this.activeBonuses.clear();
+    this.p1BonusInventory.length = 0;
     this.listeners.length = 0;
   }
 }

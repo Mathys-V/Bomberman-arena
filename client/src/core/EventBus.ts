@@ -1,6 +1,7 @@
 import {
   BombExplodedEvent,
   BombPlacedEvent,
+  BonusActivatedEvent,
   BonusCollectedEvent,
   BonusSpawnedEvent,
   GameOverEvent,
@@ -23,6 +24,7 @@ export interface GameEvents {
   "bomb:exploded": BombExplodedEvent;
   "bonus:spawned": BonusSpawnedEvent;
   "bonus:collected": BonusCollectedEvent;
+  "bonus:activated": BonusActivatedEvent;
   "grid:updated": GridUpdateEvent;
   "lobby:updated": LobbyUpdateEvent;
   "game:started": GameStartedEvent;

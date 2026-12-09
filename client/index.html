@@ -35,16 +35,13 @@
               >
                 En ligne (Serveur)
               </button>
-              <button
-                id="mode-mock-btn"
-                class="mode-pill"
-                type="button"
-              >
+              <button id="mode-mock-btn" class="mode-pill" type="button">
                 Hors-ligne (Démo Bot)
               </button>
             </div>
             <p id="mode-description" class="mode-description">
-              Mode Réseau : connexion temps réel au serveur WebSocket Node.js (2 à 4 joueurs).
+              Mode Réseau : connexion temps réel au serveur WebSocket Node.js (2
+              à 4 joueurs).
             </p>
 
             <!-- Formulaire de saisie du pseudo -->
@@ -90,15 +87,13 @@
         <div class="hero">
           <div class="hero-copy lobby-card">
             <div class="lobby-top-bar">
-              <button
-                id="lobby-back-btn"
-                class="back-arrow-btn"
-                type="button"
-              >
+              <button id="lobby-back-btn" class="back-arrow-btn" type="button">
                 <span aria-hidden="true">←</span>
                 <span>Retour</span>
               </button>
-              <span id="lobby-room-badge" class="lobby-room-badge">Salon : En attente</span>
+              <span id="lobby-room-badge" class="lobby-room-badge"
+                >Salon : En attente</span
+              >
             </div>
 
             <h2 id="lobby-title" data-cy="lobby-title" class="lobby-title">
@@ -108,10 +103,15 @@
               Joueur : <strong id="player-name" data-cy="player-name"></strong>
             </p>
             <p class="lobby-status-text">
-              Statut : <span id="ready-status" data-cy="ready-status">Non prêt</span>
+              Statut :
+              <span id="ready-status" data-cy="ready-status">Non prêt</span>
             </p>
 
-            <ul id="lobby-players-list" class="lobby-players-list" aria-label="Joueurs dans le salon"></ul>
+            <ul
+              id="lobby-players-list"
+              class="lobby-players-list"
+              aria-label="Joueurs dans le salon"
+            ></ul>
 
             <!-- Bouton + simple pour ajouter des bots IA en mode Hors-ligne -->
             <button
@@ -143,7 +143,11 @@
                 <span class="play-arrow" aria-hidden="true">→</span>
               </button>
             </div>
-            <output id="launch-status" class="launch-status" aria-live="polite"></output>
+            <output
+              id="launch-status"
+              class="launch-status"
+              aria-live="polite"
+            ></output>
           </div>
         </div>
       </section>
@@ -162,35 +166,59 @@
               <span>Retour</span>
             </button>
             <span class="hud-brand">BOMBERMAN</span>
-            <span id="hud-network-status" class="hud-network-badge">Connecté</span>
+            <span id="hud-network-status" class="hud-network-badge"
+              >Connecté</span
+            >
           </div>
 
-          <div id="hud-players" class="hud-players" aria-label="Joueurs en jeu"></div>
+          <div
+            id="hud-players"
+            class="hud-players"
+            aria-label="Joueurs en jeu"
+          ></div>
 
           <div class="hud-right">
-            <div class="hud-stats" title="Bonus collectés">
-              <span class="hud-stat" title="Bombes max">
-                <span class="hud-boost-icon hud-icon-bomb" aria-hidden="true"></span>
-                <strong id="hud-stat-bombs">1</strong>
-              </span>
-              <span class="hud-stat" title="Portée de flamme">
-                <span class="hud-boost-icon hud-icon-fire" aria-hidden="true"></span>
-                <strong id="hud-stat-flame">2</strong>
-              </span>
-              <span class="hud-stat" title="Vitesse">
-                <span class="hud-boost-icon hud-icon-speed" aria-hidden="true"></span>
-                <strong id="hud-stat-speed">1</strong>
-              </span>
-            </div>
-            <span class="hud-controls-hint">ZQSD / Flèches • Espace : Bombe</span>
+            <span class="hud-controls-hint"
+              >ZQSD / Flèches • Espace : Bombe</span
+            >
           </div>
         </header>
 
-        <div
-          id="game-board"
-          class="game-board"
-          aria-label="Carte de jeu Bomberman"
-        ></div>
+        <div class="game-arena-layout">
+          <div
+            id="game-board"
+            class="game-board"
+            aria-label="Carte de jeu Bomberman"
+          ></div>
+
+          <aside class="bonus-panel" aria-label="Bonus du joueur">
+            <div class="bonus-panel-heading">
+              <span>Inventaire</span>
+              <small>Touches 1 à 9</small>
+            </div>
+
+            <p class="bonus-instruction">
+              Ramassez un bonus, puis appuyez sur sa touche pour l’activer.
+            </p>
+
+            <div
+              id="bonus-inventory"
+              class="bonus-inventory"
+              aria-live="polite"
+              aria-label="Bonus ramassés"
+            >
+              <p id="bonus-inventory-empty" class="bonus-inventory-empty">
+                Aucun bonus ramassé
+              </p>
+            </div>
+
+            <div class="bonus-active-stats" aria-label="Statistiques actives">
+              <span>Bombes <strong id="hud-stat-bombs">1</strong></span>
+              <span>Portée <strong id="hud-stat-flame">2</strong></span>
+              <span>Vitesse <strong id="hud-stat-speed">1</strong></span>
+            </div>
+          </aside>
+        </div>
 
         <!-- Modale Fin de Partie -->
         <div

@@ -237,7 +237,11 @@ async function launchArenaSession(
         },
       });
     },
-    { stepIntervalMs: BASE_PLAYER_STEP_MS, continuousHold: true },
+    {
+      stepIntervalMs: BASE_PLAYER_STEP_MS,
+      continuousHold: true,
+      canUseBonus: (slot) => uiController.hasBonusAtSlot(slot),
+    },
   );
 
   if (options.emitStartGame === false) {
@@ -283,13 +287,13 @@ eventBus.on("game:over", () => {
   activeSession.inputManager?.setEnabled(false);
 });
 
-eventBus.on("bonus:collected", (event) => {
+eventBus.on("bonus:activated", (event) => {
   if (
     event.type === "SPEED_UP" &&
     normalizePlayerId(event.playerId) === activeSession.localPlayerId
   ) {
-    localSpeedPickups += 1;
-    const fasterMs = Math.max(80, BASE_PLAYER_STEP_MS - localSpeedPickups * 20);
+    localSpeedPickups = Math.min(localSpeedPickups + 1, 2);
+    const fasterMs = Math.max(80, BASE_PLAYER_STEP_MS - localSpeedPickups * 30);
     activeSession.inputManager?.setStepInterval(fasterMs);
     activeSession.renderer?.setLocalMoveDuration(fasterMs);
   }

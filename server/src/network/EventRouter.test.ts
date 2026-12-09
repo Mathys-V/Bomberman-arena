@@ -286,6 +286,67 @@ describe('EventRouter (WebSocket Logic)', () => {
       expect(data.radius).toBe(2);
     });
 
+    it('n applique BOMB_UP qu après activation de sa touche', () => {
+      EventRouter.handleMessage(JSON.stringify({
+        event: 'JOIN_LOBBY',
+        data: { playerId: 'p1', name: 'Joueur 1' }
+      }));
+
+      const bonusManager = new BonusManager(0);
+      bonusManager.spawnBonus(1, 0, 'BOMB_UP');
+      EventRouter.setBonusManager(bonusManager);
+
+      const grid = EventRouter.getGrid();
+      grid.getLayout()[0][1] = 0;
+
+      const onBroadcast = jest.fn<void, [ServerMessage]>();
+      EventRouter.handleMessage(JSON.stringify({
+        event: 'PLAYER_MOVE',
+        data: { playerId: 'p1', direction: 'RIGHT', x: 0, y: 0 }
+      }), { grid, bonusManager, onBroadcast });
+
+      const first = EventRouter.handleMessage(JSON.stringify({
+        event: 'PLACE_BOMB',
+        data: { playerId: 'p1' }
+      }), { grid, bonusManager });
+      const beforeActivation = EventRouter.handleMessage(JSON.stringify({
+        event: 'PLACE_BOMB',
+        data: { playerId: 'p1', x: 1, y: 0 }
+      }), { grid, bonusManager });
+      const activation = EventRouter.handleMessage(JSON.stringify({
+        event: 'USE_BONUS',
+        data: { playerId: 'p1', slot: 1 }
+      }), { grid, bonusManager });
+      const second = EventRouter.handleMessage(JSON.stringify({
+        event: 'PLACE_BOMB',
+        data: { playerId: 'p1', x: 1, y: 0 }
+      }), { grid, bonusManager });
+      const third = EventRouter.handleMessage(JSON.stringify({
+        event: 'PLACE_BOMB',
+        data: { playerId: 'p1', x: 1, y: 0 }
+      }), { grid, bonusManager });
+
+      expect(onBroadcast).toHaveBeenCalledWith({
+        event: 'BONUS_COLLECTED',
+        data: {
+          bonusId: 'bonus-1',
+          playerId: 'p1',
+          type: 'BOMB_UP',
+          slot: 1,
+          x: 1,
+          y: 0
+        }
+      });
+      expect(first?.event).toBe('BOMB_PLACED');
+      expect(first?.data).toEqual(
+        expect.objectContaining({ x: 1, y: 0, radius: 2 })
+      );
+      expect(beforeActivation?.event).toBe('ERROR');
+      expect(activation?.event).toBe('BONUS_ACTIVATED');
+      expect(second?.event).toBe('BOMB_PLACED');
+      expect(third?.event).toBe('ERROR');
+    });
+
     it('doit diffuser BOMB_EXPLODED après le délai en détruisant les caisses sur la grille', () => {
       const grid = new Grid(5, 5);
       const layout = grid.getLayout();
@@ -427,12 +488,23 @@ describe('EventRouter (WebSocket Logic)', () => {
           bonusId: 'bonus-1',
           playerId: 'p1',
           type: 'FIRE_UP',
+          slot: 1,
           x: 3,
           y: 2
         }
       });
       expect(deterministicBonuses.getAt(3, 2)).toBeNull();
 
+      const activation = EventRouter.handleMessage(
+        JSON.stringify({
+          event: 'USE_BONUS',
+          data: { playerId: 'p1', slot: 1 }
+        }),
+        { onBroadcast }
+      );
+      expect(activation?.event).toBe('BONUS_ACTIVATED');
+
+      // La prochaine bombe de p1 sans radius explicite profite du bonus activé.
       // La prochaine bombe de p1 sans radius ni coordonnées explicites utilise sa position (3, 2) et FIRE_UP (radius 3)
       const nextBomb = EventRouter.handleMessage(
         JSON.stringify({

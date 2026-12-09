@@ -327,6 +327,18 @@ describe("MockNetworkManager", () => {
     mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "RIGHT" } });
 
     expect(events.some((e) => e.event === "BONUS_COLLECTED")).toBe(true);
+    expect(
+      events.find((e) => e.event === "BONUS_COLLECTED")?.data?.slot,
+    ).toBe(1);
+    expect(events.some((e) => e.event === "BONUS_ACTIVATED")).toBe(false);
+
+    mock.sendMessage({ type: "USE_BONUS", payload: { slot: 1 } });
+    expect(events.some((e) => e.event === "BONUS_ACTIVATED")).toBe(true);
+
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    mock.sendMessage({ type: "PLAYER_MOVE", payload: { direction: "RIGHT" } });
+    mock.sendMessage({ type: "PLACE_BOMB", payload: {} });
+    expect(events.filter((e) => e.event === "BOMB_PLACED")).toHaveLength(3);
 
     // Fait patrouiller le bot sur une carte contenant une caisse adjacente
     const botBombMap = [

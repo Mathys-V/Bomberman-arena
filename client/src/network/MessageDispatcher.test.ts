@@ -135,11 +135,13 @@ describe("MessageDispatcher", () => {
   it("route BONUS_SPAWNED, BONUS_COLLECTED, PLAYER_ELIMINATED et GAME_STARTED", () => {
     const spawnCb = jest.fn();
     const collectCb = jest.fn();
+    const activateCb = jest.fn();
     const elimCb = jest.fn();
     const startCb = jest.fn();
 
     eventBus.on("bonus:spawned", spawnCb);
     eventBus.on("bonus:collected", collectCb);
+    eventBus.on("bonus:activated", activateCb);
     eventBus.on("player:eliminated", elimCb);
     eventBus.on("game:started", startCb);
 
@@ -152,7 +154,13 @@ describe("MessageDispatcher", () => {
     expect(
       dispatcher.dispatch({
         event: "BONUS_COLLECTED",
-        data: { bonusId: "bon-1", playerId: "p1", type: "BOMB_UP" },
+        data: { bonusId: "bon-1", playerId: "p1", type: "BOMB_UP", slot: 1 },
+      }),
+    ).toBe(true);
+    expect(
+      dispatcher.dispatch({
+        event: "BONUS_ACTIVATED",
+        data: { playerId: "p1", slot: 1, type: "BOMB_UP" },
       }),
     ).toBe(true);
     expect(
@@ -189,6 +197,11 @@ describe("MessageDispatcher", () => {
 
     expect(spawnCb).toHaveBeenCalledTimes(1);
     expect(collectCb).toHaveBeenCalledTimes(1);
+    expect(activateCb).toHaveBeenCalledWith({
+      playerId: "p1",
+      slot: 1,
+      type: "BOMB_UP",
+    });
     expect(elimCb).toHaveBeenCalledTimes(1);
     expect(startCb).toHaveBeenCalledTimes(2);
     expect(errCb).toHaveBeenCalledWith({
