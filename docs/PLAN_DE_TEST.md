@@ -29,16 +29,16 @@ La stratégie adoptée applique le modèle de la **Pyramide des Tests** pour éq
      / & Charge  \   -> WebSocket (Jest + ws) & Stress (k6)
     /-------------\
    /   Unitaires   \ Tests Unitaires (Jest / Vitest)
-  /_________________\-> Logique métier Grid, Player, Bomb, Input (Couverture LCOV > 95%)
+  /_________________\-> Logique métier Grid, Player, Bomb, Bonus, Input (Couverture LCOV > 90%)
 ```
 
 ### Répartition des responsabilités et outillage :
 
 | Niveau de test | Cible | Outil principal | Responsable | Fréquence d'exécution |
 | :--- | :--- | :--- | :--- | :--- |
-| **Tests Unitaires Serveur** | Moteur de jeu (`Grid`, `Player`, `Bomb`, `EventRouter`, `WebSocketServer`) | Jest / `ts-jest` | Pôle Backend & DevOps | Chaque commit / PR (CI) |
-| **Tests Unitaires Client** | Gestionnaires (`InputManager`, `NetworkManager`) | Jest / `ts-jest` | Pôle Frontend & DevOps | Chaque commit / PR (CI) |
-| **Tests d'Intégration** | Échanges WebSocket réels (Client <-> Serveur) | Jest + client `ws` | Pôle DevOps & Qualité | Chaque commit / PR (CI) |
+| **Tests Unitaires Serveur** | Moteur de jeu (`Grid`, `Player`, `Bomb`, `Bonus`, `EventRouter`, `WebSocketServer`) | Jest / `ts-jest` | Pôle Backend & DevOps | Chaque commit / PR (CI) |
+| **Tests Unitaires Client** | Gestionnaires, rendu & UI (`InputManager`, `NetworkManager`, `MockNetworkManager`, `MessageDispatcher`, `EventBus`, `ArenaRenderer`, `GameUiController`, `BotAi`) | Jest / `ts-jest` | Pôle Frontend & DevOps | Chaque commit / PR (CI) |
+| **Tests d'Intégration** | Échanges WebSocket réels & broadcast multi-clients | Jest + client `ws` | Pôle DevOps & Qualité | Chaque commit / PR (CI) |
 | **Tests de Charge / Dynamiques**| Tenue sous concurrence WebSocket (30 VUs) | k6 (Grafana k6) | Pôle DevOps (Mathys) | Jalons de release / CI ponctuelle |
 | **Tests Bout-en-Bout (E2E)** | Parcours UI & Interactions (Menu / Lobby) | Cypress | Pôle DevOps (SOVAN) | Chaque commit / PR (CI) |
 | **Mesure de Couverture** | Rapports LCOV (Backend & Frontend) | Jest `--coverage` -> SonarCloud | Pôle DevOps & Qualité | Chaque commit / PR (CI) |
@@ -47,6 +47,16 @@ La stratégie adoptée applique le modèle de la **Pyramide des Tests** pour éq
 ---
 
 ## 3. Matrice de Traçabilité & Scénarios de Test Détaillés
+
+### Synthèse des résultats finaux (`develop`, après la PR #51)
+
+| Périmètre | Outil | Suites | Tests passants | Couverture (lignes) |
+| :--- | :--- | :---: | :---: | :---: |
+| Serveur (unitaires + intégration) | Jest + `ws` | 9 | **56 / 56** | 97,92 % |
+| Client (unitaires) | Jest + jsdom | 13 | **110 / 110** | 94,17 % |
+| Interface (bout-en-bout) | Cypress | 1 | **8 / 8** | — |
+| Charge WebSocket | k6 | 1 scénario | 30 VUs, 0 % d'échec | p95 = 2,85 ms |
+| **Total automatisé** | | | **174 tests** | **SonarCloud : 90,86 % (Quality Gate Passed)** |
 
 ### 3.1. Logique Métier Serveur (Tests Unitaires Backend - Jest)
 
@@ -66,6 +76,12 @@ La stratégie adoptée applique le modèle de la **Pyramide des Tests** pour éq
 | **TU-SRV-12** | `EventRouter` | Routage des événements `JOIN_LOBBY` et `PLAYER_MOVE` | Payloads JSON valides | Messages de retour typés `LOBBY_UPDATED` / `POSITION_UPDATED` | Validé |
 | **TU-SRV-13** | `EventRouter` | Gestion des événements inconnus et JSON invalides | Payload erroné ou chaîne corrompue | Message d'erreur avec code `UNKNOWN_EVENT` / `INVALID_JSON` | Validé |
 | **TU-SRV-14** | `WebSocketServer` | Cycle de vie du serveur autonome (`start`/`stop`) | Port éphémère et client `ws` | Démarrage, routage message, déconnexion et arrêt propre | Validé |
+| **TU-SRV-15** | `EventRouter` | Gestion du lobby (limite 4 joueurs, `PLAYER_READY`) | 5 `JOIN_LOBBY` successifs, joueur inconnu | 5e joueur refusé (`LOBBY_FULL`), `PLAYER_NOT_FOUND` pour un inconnu | Validé |
+| **TU-SRV-16** | `EventRouter` | Lancement de partie `START_GAME` | Moins de 2 joueurs / joueurs non prêts / tous prêts | `NOT_ENOUGH_PLAYERS` ou `PLAYERS_NOT_READY`, sinon `GAME_STATE` avec grille `13x13` | Validé |
+| **TU-SRV-17** | `EventRouter` | Explosion différée et destruction de caisses | `PLACE_BOMB` + fake timers 3000 ms | `BOMB_EXPLODED` diffusé, caisses retirées de la grille | Validé |
+| **TU-SRV-18** | `Bonus` (`BonusManager`) | Apparition, ramassage et réinitialisation des bonus | RNG déterministe, probabilité, case déjà occupée | `spawnBonus` / `trySpawnAt` / `collectAt` / `clear` conformes | Validé |
+| **TU-SRV-19** | `EventRouter` | Cycle de vie d'un bonus (`BONUS_SPAWNED` ➔ `BONUS_COLLECTED` ➔ `USE_BONUS`) | Caisse détruite puis déplacement sur la case, activation du slot | Bonus rangé dans l'inventaire, effet (`BOMB_UP`) appliqué seulement après activation | Validé |
+| **TU-SRV-20** | `EventRouter` | Élimination et fin de partie `GAME_OVER` | Joueurs dans la zone d'explosion | `PLAYER_ELIMINATED`, actions bloquées, `GAME_OVER` (`LAST_SURVIVOR` ou `DRAW` avec `winnerId = null`) émis une seule fois | Validé |
 
 ---
 
@@ -80,6 +96,14 @@ La stratégie adoptée applique le modèle de la **Pyramide des Tests** pour éq
 | **TU-CLI-05** | `NetworkManager` | Callbacks de connexion (`onopen`, `onclose`, `onerror`)| Simulation événements socket | Exécution des logs sans lever d'exception | Validé |
 | **TU-CLI-06** | `NetworkManager` | Expédition de message conditionnelle | Socket ouvert vs socket fermé/déconnecté | Envoi réel si ouvert, rejet gracieux sinon | Validé |
 | **TU-CLI-07** | `NetworkManager` | Réception et traitement de messages entrants | Message JSON valide vs invalide | Appel callback de mise à jour ou catch gracieux | Validé |
+| **TU-CLI-08** | `InputManager` | Activation d'un bonus d'inventaire | Touches `Digit1`..`Digit9` / pavé numérique | Émission de `USE_BONUS` avec le `slot` correspondant | Validé |
+| **TU-CLI-09** | `MessageDispatcher` | Validation et routage des trames entrantes | `POSITION_UPDATED`, `BOMB_*`, `GRID_UPDATED`, `LOBBY_UPDATED`, `BONUS_*`, `PLAYER_ELIMINATED`, `GAME_OVER`, trame inconnue | Événement typé publié sur l'`EventBus`, `false` pour une trame inconnue ou malformée | Validé |
+| **TU-CLI-10** | `EventBus` | Publication / abonnement typés | Plusieurs écouteurs, désabonnement, `clear()` | Notification de chaque écouteur, aucun appel après désabonnement | Validé |
+| **TU-CLI-11** | `ArenaRenderer` | Rendu PixiJS de l'arène | Déplacements, bombes, explosions, bonus, élimination, `GAME_STATE` tardif | Couches et sprites à jour, nettoyage propre à la destruction | Validé |
+| **TU-CLI-12** | `GameUiController` | Parcours UI Menu ➔ Lobby ➔ Partie ➔ Fin | Pseudo invalide/valide, mode En ligne/Hors-ligne, bouton Prêt, `GAME_OVER` / match nul | Erreurs affichées, HUD mis à jour, modale de fin avec *Rejouer* / *Lobby* / *Menu* | Validé |
+| **TU-CLI-13** | `BotAi` | Décisions de l'IA du mode hors-ligne | Croix de danger, caisses, bonus proches | Fuite vers une case sûre, pose de bombe utile, ramassage prioritaire des bonus | Validé |
+| **TU-CLI-14** | `MockNetworkManager` | Simulation serveur hors-ligne (`?mock=true`) | Partie complète Lobby ➔ Start ➔ Bonus ➔ Bombe ➔ Game Over | Mêmes événements que le serveur réel, minuteries annulées au `disconnect()` | Validé |
+| **TU-CLI-15** | `ArenaConfig` / `ArenaLogic` / `SpriteAtlas` / `types/game` | Utilitaires de rendu et parseurs de protocole | Grille `13x13`, coins de spawn, atlas de sprites, enveloppes JSON | Calculs et parsing conformes au protocole serveur | Validé |
 
 ---
 
@@ -89,6 +113,11 @@ La stratégie adoptée applique le modèle de la **Pyramide des Tests** pour éq
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | **TI-NET-01** | Communication Client-Serveur | Boucle complète de déplacement | Démarrage serveur sur port 8085, émission `PLAYER_MOVE` par client réel | Réception asynchrone d'un message `POSITION_UPDATED` | Validé |
 | **TI-NET-02** | Cycle de vie connexion | Déconnexion propre d'un client | Fermeture socket client | Libération des ressources et fermeture sans fuite mémoire | Validé |
+| **TI-NET-03** | Broadcast multi-clients | Diffusion d'un déplacement | 2 clients `ws` connectés, `PLAYER_MOVE` du premier | Le second client reçoit aussi `POSITION_UPDATED` | Validé |
+| **TI-NET-04** | Broadcast multi-clients | Diffusion des bombes | `PLACE_BOMB` avec plusieurs clients connectés | Tous les clients reçoivent `BOMB_PLACED` puis `BOMB_EXPLODED` | Validé |
+| **TI-NET-05** | Unicast des erreurs | Trame JSON invalide | Message corrompu envoyé par un client | `ERROR` reçu uniquement par l'émetteur | Validé |
+| **TI-NET-06** | Broadcast fin de partie | Élimination décisive | Joueur touché par une explosion | Tous les clients reçoivent `PLAYER_ELIMINATED` puis `GAME_OVER` | Validé |
+| **TI-NET-07** | Broadcast bonus | Ramassage d'un bonus | Déplacement sur une case bonus | `BONUS_COLLECTED` diffusé avec son `slot` d'inventaire | Validé |
 
 ---
 
@@ -139,7 +168,7 @@ Afin de garantir la reproductibilité des tests sur n'importe quel poste de trav
 cd server
 npm test
 
-# 2. Tests avec Couverture LCOV Serveur (> 95%)
+# 2. Tests avec Couverture LCOV Serveur (~98 % des lignes)
 cd server
 npm run test:coverage
 
@@ -147,7 +176,7 @@ npm run test:coverage
 cd client
 npm test
 
-# 4. Tests avec Couverture LCOV Client (100%)
+# 4. Tests avec Couverture LCOV Client (~94 % des lignes)
 cd client
 npm run test:coverage
 
@@ -187,7 +216,7 @@ Tous les scénarios de test et de validation de packaging sont intégrés dans l
 
 Pour qu'une fonctionnalité ou un correctif soit accepté dans la branche d'intégration `develop` :
 - [x] **Succès des tests automatisés** : 100% des tests unitaires et d'intégration doivent être passants (aucun test ignoré ou en échec).
-- [x] **Couverture de code Backend & Client** : Le taux de couverture global dépasse 80% (exigence Quality Gate SonarCloud) avec un résultat réel supérieur à 95% sur l'ensemble des modules cibles (100% sur Grid, Player, Bomb, EventRouter, WebSocketServer, InputManager et NetworkManager).
+- [x] **Couverture de code Backend & Client** : Le taux de couverture global dépasse 80% (exigence Quality Gate SonarCloud) avec un résultat réel de 90,86 % mesuré par SonarCloud sur `develop` (97,92 % des lignes côté serveur et 94,17 % côté client en local).
 - [x] **Conformité statique** : Zéro erreur de linting retournée par ESLint / Prettier.
 - [x] **Validation SonarCloud** : La Pull Request doit obligatoirement obtenir le statut **Quality Gate : PASSED**.
 - [x] **Packaging Serveur & Client au vert** : Le build Docker serveur et la compilation Tauri client doivent réussir sans avertissement bloquant.
