@@ -80,8 +80,13 @@ export function createNetworkManager(
     );
   }
 
+  const rawHost = window.location.hostname;
+  const wsHost =
+    rawHost && rawHost !== "tauri.localhost" ? rawHost : "localhost";
+  const defaultWsUrl = `ws://${wsHost}:8080`;
+
   return new NetworkManager(
-    import.meta.env.VITE_WS_URL || "ws://localhost:8080",
+    import.meta.env.VITE_WS_URL || defaultWsUrl,
     (status) => {
       eventBus.emit("network:status", status);
     },
